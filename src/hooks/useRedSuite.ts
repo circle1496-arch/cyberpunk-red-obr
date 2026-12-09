@@ -19,6 +19,7 @@ import {
   focusTokenOnMap,
   getSceneTokens,
   getSelectedSceneTokens,
+  getUniqueCombatantName,
   isObrAvailable,
   loadRoomData,
   mergeRoomData,
@@ -277,15 +278,20 @@ export function useRedSuite() {
         if (existingTokenIds.has(tok.id)) continue;
         const charId = prev.tokenLinks[tok.id];
         const char = prev.characters.find((c) => c.id === charId);
+        const uniqueName = getUniqueCombatantName(
+          tok.name,
+          nextCombatants.map((c) => c.name)
+        );
+        const namedTok = { ...tok, name: uniqueName };
         if (char) {
           const rolled = rollRedInitiative(char.stats.REF);
-          nextCombatants.push(buildCombatantFromCharacter(char, tok, rolled));
+          nextCombatants.push(buildCombatantFromCharacter(char, namedTok, rolled));
         } else {
           const rolled = rollRedInitiative(6);
           nextCombatants.push({
             id: tok.id,
             tokenId: tok.id,
-            name: tok.name,
+            name: uniqueName,
             avatarUrl: tok.imageUrl,
             ref: 6,
             roll: rolled.roll,
@@ -300,6 +306,7 @@ export function useRedSuite() {
             isNpc: false,
           });
         }
+        existingTokenIds.add(tok.id);
         addedCount++;
       }
 
@@ -338,7 +345,16 @@ export function useRedSuite() {
         }
 
         const rolled = rollRedInitiative(char.stats.REF);
-        const comb = buildCombatantFromCharacter(char, token, rolled);
+        const uniqueName = getUniqueCombatantName(
+          token ? token.name : char.handle,
+          prev.combat.combatants.map((c) => c.name)
+        );
+        const comb = buildCombatantFromCharacter(
+          char,
+          token ? { ...token, name: uniqueName } : undefined,
+          rolled
+        );
+        if (!token) comb.name = uniqueName;
         const filtered = token
           ? prev.combat.combatants.filter((c) => c.tokenId !== token!.id)
           : prev.combat.combatants;
@@ -407,15 +423,20 @@ export function useRedSuite() {
         if (existingTokenIds.has(tok.id)) continue;
         const charId = prev.tokenLinks[tok.id];
         const char = prev.characters.find((c) => c.id === charId);
+        const uniqueName = getUniqueCombatantName(
+          tok.name,
+          nextCombatants.map((c) => c.name)
+        );
+        const namedTok = { ...tok, name: uniqueName };
         if (char) {
           const rolled = rollRedInitiative(char.stats.REF);
-          nextCombatants.push(buildCombatantFromCharacter(char, tok, rolled));
+          nextCombatants.push(buildCombatantFromCharacter(char, namedTok, rolled));
         } else {
           const rolled = rollRedInitiative(6);
           nextCombatants.push({
             id: tok.id,
             tokenId: tok.id,
-            name: tok.name,
+            name: uniqueName,
             avatarUrl: tok.imageUrl,
             ref: 6,
             roll: rolled.roll,
@@ -507,9 +528,9 @@ export function useRedSuite() {
           ? Math.max(0, combatants.findIndex((c) => c.id === activeId))
           : prev.combat.turnIndex;
 
-        // Sync HP / SP / REF back to linked Character Sheet
+        // Sync HP / SP / REF back to linked Character Sheet (only for PCs so duplicate NPC tokens keep independent HP!)
         let characters = prev.characters;
-        if (updatedCharId && updatedComb) {
+        if (updatedCharId && updatedComb && !updatedComb.isNpc) {
           const u = updatedComb;
           characters = prev.characters.map((ch) => {
             if (ch.id !== updatedCharId) return ch;

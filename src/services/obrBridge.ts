@@ -191,7 +191,9 @@ export async function getSceneTokens(): Promise<SceneTokenInfo[]> {
   if (!ready) return [];
 
   const items = await OBR.scene.items.getItems(
-    (item) => isImage(item) && (item.layer === "CHARACTER" || item.layer === "MOUNT")
+    (item) =>
+      isImage(item) &&
+      (item.layer === "CHARACTER" || item.layer === "MOUNT" || item.layer === "PROP")
   );
 
   return items.map((item) => {
@@ -215,7 +217,11 @@ export async function getSelectedSceneTokens(): Promise<SceneTokenInfo[]> {
   if (!selection || selection.length === 0) return [];
 
   const items = await OBR.scene.items.getItems(
-    (item) => selection.includes(item.id) && isImage(item)
+    (item) =>
+      selection.includes(item.id) &&
+      isImage(item) &&
+      item.layer !== "MAP" &&
+      item.layer !== "FOG"
   );
   return items.map((item) => {
     const img = item as Item & { image?: { url?: string }; text?: { plainText?: string } };
@@ -1137,6 +1143,20 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
   } catch (err) {
     console.warn("[RED Suite] Failed to sync token overlays:", err);
   }
+}
+
+export function getUniqueCombatantName(
+  baseName: string,
+  existingNames: string[]
+): string {
+  const clean = baseName.trim() || "未命名 Token";
+  const used = new Set(existingNames);
+  if (!used.has(clean)) return clean;
+  let n = 2;
+  while (used.has(`${clean} #${n}`)) {
+    n++;
+  }
+  return `${clean} #${n}`;
 }
 
 export function buildCombatantFromCharacter(

@@ -12,6 +12,7 @@ import {
   CONTEXT_MENU_SHEET_ID,
   CONTEXT_MENU_STATUS_ID,
   getLocalAudioPrefs,
+  getUniqueCombatantName,
   loadRoomData,
   notifyUser,
   openInitiativeHud,
@@ -160,7 +161,9 @@ async function registerContextMenus() {
       onClick: async (context) => {
         const items = context.items.filter(
           (item) =>
-            isImage(item) && (item.layer === "CHARACTER" || item.layer === "MOUNT")
+            isImage(item) &&
+            item.layer !== "MAP" &&
+            item.layer !== "FOG"
         );
         if (!items.length) return;
 
@@ -171,8 +174,8 @@ async function registerContextMenus() {
         );
 
         // Smart batch behavior:
-        // If ANY selected token is not yet in combat -> add all missing selected tokens.
-        // Only if ALL selected tokens are already in combat -> remove them all.
+        // If ANY selected token is not yet in combat -> add all missing selected tokens
+        // (treating every distinct token.id as a separate combatant even if names are identical).
         const missing = items.filter((item) => !existingTokenIds.has(item.id));
 
         if (missing.length > 0) {
@@ -180,9 +183,14 @@ async function registerContextMenus() {
             const linkedCharId = prev.tokenLinks[item.id];
             const char = prev.characters.find((c) => c.id === linkedCharId);
             const img = item as any;
+            const rawName = img.text?.plainText?.trim() || item.name || "未命名 Token";
+            const uniqueName = getUniqueCombatantName(
+              rawName,
+              combatants.map((c) => c.name)
+            );
             const tokenInfo: SceneTokenInfo = {
               id: item.id,
-              name: img.text?.plainText?.trim() || item.name || "未命名 Token",
+              name: uniqueName,
               imageUrl: img.image?.url,
               visible: item.visible,
               layer: item.layer,
@@ -195,7 +203,7 @@ async function registerContextMenus() {
               combatants.push({
                 id: item.id,
                 tokenId: item.id,
-                name: tokenInfo.name,
+                name: uniqueName,
                 avatarUrl: tokenInfo.imageUrl,
                 ref: 6,
                 roll: rolled.roll,
