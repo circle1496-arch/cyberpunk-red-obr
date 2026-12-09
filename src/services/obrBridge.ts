@@ -7,7 +7,7 @@ import {
   SceneTokenInfo,
 } from "../types/red";
 import { createStarterCharacters } from "../data/presets";
-import { calcMaxHp, getWoundState } from "../utils/redRules";
+import { calcMaxHp, getWoundState, uid } from "../utils/redRules";
 import { TOKEN_STATUS_META } from "../utils/redDice";
 
 export const PLUGIN_ID = "com.redsuite.obr";
@@ -1146,7 +1146,7 @@ export function buildCombatantFromCharacter(
 ): Combatant {
   const maxHp = calcMaxHp(char.stats.BODY, char.stats.WILL, char.maxHpOverride);
   return {
-    id: token ? token.id : `comb_${char.id}_${Date.now().toString(36)}`,
+    id: token ? token.id : uid(`comb_${char.id}`),
     tokenId: token?.id,
     characterId: char.id,
     name: token ? token.name : char.handle,

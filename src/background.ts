@@ -1,4 +1,4 @@
-import OBR, { ViewportTransform } from "@owlbear-rodeo/sdk";
+import OBR, { isImage, ViewportTransform } from "@owlbear-rodeo/sdk";
 import {
   buildCombatantFromCharacter,
   CHANNEL_DICE_ROLL,
@@ -143,6 +143,10 @@ async function registerContextMenus() {
     ],
   };
 
+  const multiTokenFilter = {
+    some: [{ key: "type" as const, value: "IMAGE" }],
+  };
+
   try {
     await OBR.contextMenu.create({
       id: CONTEXT_MENU_ID,
@@ -150,20 +154,29 @@ async function registerContextMenus() {
         {
           icon: `${base}icon.svg`,
           label: "加入 / 移出 RED 战斗",
-          filter: charTokenFilter,
+          filter: multiTokenFilter,
         },
       ],
       onClick: async (context) => {
-        const items = context.items;
+        const items = context.items.filter(
+          (item) =>
+            isImage(item) && (item.layer === "CHARACTER" || item.layer === "MOUNT")
+        );
         if (!items.length) return;
-        const prev = await loadRoomData();
-        const combatants = [...prev.combat.combatants];
 
-        for (const item of items) {
-          const existsIdx = combatants.findIndex((c) => c.tokenId === item.id);
-          if (existsIdx >= 0) {
-            combatants.splice(existsIdx, 1);
-          } else {
+        const prev = await loadRoomData();
+        let combatants = [...prev.combat.combatants];
+        const existingTokenIds = new Set(
+          combatants.map((c) => c.tokenId).filter(Boolean)
+        );
+
+        // Smart batch behavior:
+        // If ANY selected token is not yet in combat -> add all missing selected tokens.
+        // Only if ALL selected tokens are already in combat -> remove them all.
+        const missing = items.filter((item) => !existingTokenIds.has(item.id));
+
+        if (missing.length > 0) {
+          for (const item of missing) {
             const linkedCharId = prev.tokenLinks[item.id];
             const char = prev.characters.find((c) => c.id === linkedCharId);
             const img = item as any;
@@ -198,6 +211,9 @@ async function registerContextMenus() {
               });
             }
           }
+        } else {
+          const selectedIds = new Set(items.map((i) => i.id));
+          combatants = combatants.filter((c) => !c.tokenId || !selectedIds.has(c.tokenId));
         }
 
         const next: RedSuiteRoomData = {
@@ -206,7 +222,6 @@ async function registerContextMenus() {
         };
         await saveRoomData(next);
         await syncTokenOverlaysOnScene(next);
-        await notifyUser("已更新 RED 顶部先攻列表", "SUCCESS");
       },
     });
 

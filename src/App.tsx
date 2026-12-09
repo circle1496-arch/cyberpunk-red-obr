@@ -146,8 +146,8 @@ export const App: React.FC = () => {
             onImport={suite.importCharacters}
             onAddToCombat={async (char) => {
               await suite.addCharacterToCombat(char);
-              if (suite.isObr) await openInitiativeHud();
             }}
+            onAddAllToCombat={suite.addAllCharactersToCombat}
             onApplyDamage={suite.applyDamageToCharacter}
             onRecordRoll={suite.recordDiceRoll}
             onLog={suite.setLastLog}
@@ -159,7 +159,6 @@ export const App: React.FC = () => {
             onImportCharacter={suite.upsertCharacter}
             onAddToCombat={async (char) => {
               await suite.addCharacterToCombat(char);
-              if (suite.isObr) await openInitiativeHud();
             }}
             onLog={suite.setLastLog}
           />
@@ -191,10 +190,10 @@ export const App: React.FC = () => {
             onUpdateTokenAura={suite.updateTokenAura}
             onUpdateSettings={suite.updateSettings}
             onFocusToken={suite.focusTokenOnMap}
-            onAddCharacterToCombat={async (char) => {
-              await suite.addCharacterToCombat(char);
-              if (suite.isObr) await openInitiativeHud();
+            onAddCharacterToCombat={async (char, tok) => {
+              await suite.addCharacterToCombat(char, tok);
             }}
+            onAddAllTokensToCombat={suite.addAllSceneTokensToCombat}
             onApplyDamageToCharacter={suite.applyDamageToCharacter}
             onUpsertCharacter={suite.upsertCharacter}
           />

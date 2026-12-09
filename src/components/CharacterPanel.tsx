@@ -48,6 +48,7 @@ interface CharacterPanelProps {
   onDelete: (charId: string) => Promise<void>;
   onImport: (chars: RedCharacter[]) => Promise<void>;
   onAddToCombat: (char: RedCharacter) => Promise<void>;
+  onAddAllToCombat: (chars: RedCharacter[]) => Promise<void>;
   onApplyDamage: (
     charId: string,
     rawDamage: number,
@@ -66,6 +67,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
   onDelete,
   onImport,
   onAddToCombat,
+  onAddAllToCombat,
   onApplyDamage,
   onRecordRoll,
   onLog,
@@ -940,6 +942,15 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
           }}
         >
           <FileJson size={12} /> 粘贴 JSON
+        </button>
+
+        <button
+          className="btn btn-sm"
+          disabled={filtered.length === 0}
+          onClick={() => onAddAllToCombat(filtered)}
+          title="将当前筛选出的全部角色一键加入顶部先攻栏"
+        >
+          <Swords size={12} /> 全部参战
         </button>
 
         <button

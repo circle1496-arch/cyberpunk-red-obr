@@ -34,7 +34,8 @@ interface TokenSyncPanelProps {
   onUpdateTokenAura: (tokenId: string, cfg: TokenAuraConfig | null) => Promise<void>;
   onUpdateSettings: (patch: Partial<RedSuiteSettings>) => Promise<void>;
   onFocusToken: (tokenId?: string) => Promise<void>;
-  onAddCharacterToCombat: (char: RedCharacter) => Promise<void>;
+  onAddCharacterToCombat: (char: RedCharacter, token?: SceneTokenInfo) => Promise<void>;
+  onAddAllTokensToCombat: () => Promise<void>;
   onApplyDamageToCharacter: (
     charId: string,
     rawDamage: number,
@@ -58,6 +59,7 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
   onUpdateSettings,
   onFocusToken,
   onAddCharacterToCombat,
+  onAddAllTokensToCombat,
   onApplyDamageToCharacter,
   onUpsertCharacter,
 }) => {
@@ -72,9 +74,19 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
             <Sliders size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />
             地图联动设置 · MAP SYNC
           </span>
-          <button className="btn btn-sm" onClick={onRefreshTokens}>
-            <RefreshCw size={11} /> 刷新 Token
-          </button>
+          <div className="row" style={{ gap: 4 }}>
+            <button
+              className="btn btn-primary btn-sm"
+              disabled={tokens.length === 0}
+              onClick={onAddAllTokensToCombat}
+              title="将当前场景全部 Token 一键加入顶部先攻栏"
+            >
+              <Swords size={11} /> 全部参战
+            </button>
+            <button className="btn btn-sm" onClick={onRefreshTokens}>
+              <RefreshCw size={11} /> 刷新
+            </button>
+          </div>
         </div>
 
         <label className="row" style={{ fontSize: 12, cursor: "pointer" }}>
@@ -243,7 +255,7 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
                       <button
                         className="btn btn-primary btn-icon"
                         title="加入战斗并自动投先攻"
-                        onClick={() => onAddCharacterToCombat(char)}
+                        onClick={() => onAddCharacterToCombat(char, tok)}
                       >
                         <Swords size={12} />
                       </button>

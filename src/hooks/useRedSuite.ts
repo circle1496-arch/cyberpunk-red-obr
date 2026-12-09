@@ -320,20 +320,29 @@ export function useRedSuite() {
   }, [commitData]);
 
   const addCharacterToCombat = useCallback(
-    async (char: RedCharacter) => {
+    async (char: RedCharacter, specificToken?: SceneTokenInfo) => {
       await commitData((prev) => {
-        // Find if this character is linked to a token on the scene
-        const linkedTokenId = Object.entries(prev.tokenLinks).find(
-          ([, cid]) => cid === char.id
-        )?.[0];
-        const token = linkedTokenId
-          ? sceneTokens.find((t) => t.id === linkedTokenId)
-          : undefined;
+        let token = specificToken;
+        if (!token) {
+          // Prefer a linked token not yet in combat; otherwise don't overwrite an already-added token
+          const existingTokenIds = new Set(
+            prev.combat.combatants.map((c) => c.tokenId).filter(Boolean)
+          );
+          const linkedTokenIds = Object.entries(prev.tokenLinks)
+            .filter(([, cid]) => cid === char.id)
+            .map(([tid]) => tid);
+          const freeTid = linkedTokenIds.find((tid) => !existingTokenIds.has(tid));
+          if (freeTid) {
+            token = sceneTokens.find((t) => t.id === freeTid);
+          }
+        }
+
         const rolled = rollRedInitiative(char.stats.REF);
         const comb = buildCombatantFromCharacter(char, token, rolled);
         const filtered = token
-          ? prev.combat.combatants.filter((c) => c.tokenId !== token.id)
+          ? prev.combat.combatants.filter((c) => c.tokenId !== token!.id)
           : prev.combat.combatants;
+
         return {
           ...prev,
           combat: {
@@ -342,10 +351,94 @@ export function useRedSuite() {
           },
         };
       });
-      setLastLog(`${char.handle} 加入战斗 (1d10 + REF ${char.stats.REF})`);
+      setLastLog(`${specificToken?.name || char.handle} 加入战斗 (1d10 + REF ${char.stats.REF})`);
     },
     [commitData, sceneTokens]
   );
+
+  const addAllCharactersToCombat = useCallback(
+    async (chars: RedCharacter[]) => {
+      if (chars.length === 0) return;
+      await commitData((prev) => {
+        const nextCombatants = [...prev.combat.combatants];
+        const existingCharIds = new Set(
+          nextCombatants.map((c) => c.characterId).filter(Boolean)
+        );
+        const existingTokenIds = new Set(
+          nextCombatants.map((c) => c.tokenId).filter(Boolean)
+        );
+
+        for (const char of chars) {
+          if (existingCharIds.has(char.id)) continue;
+          const linkedTid = Object.entries(prev.tokenLinks).find(
+            ([tid, cid]) => cid === char.id && !existingTokenIds.has(tid)
+          )?.[0];
+          const tok = linkedTid
+            ? sceneTokens.find((t) => t.id === linkedTid)
+            : undefined;
+          const rolled = rollRedInitiative(char.stats.REF);
+          nextCombatants.push(buildCombatantFromCharacter(char, tok, rolled));
+          existingCharIds.add(char.id);
+          if (tok) existingTokenIds.add(tok.id);
+        }
+
+        return {
+          ...prev,
+          combat: {
+            ...prev.combat,
+            combatants: sortCombatants(nextCombatants),
+          },
+        };
+      });
+      setLastLog(`已批量将 ${chars.length} 名角色加入顶部先攻栏`);
+    },
+    [commitData, sceneTokens]
+  );
+
+  const addAllSceneTokensToCombat = useCallback(async () => {
+    const tokens = await getSceneTokens();
+    if (tokens.length === 0) return;
+    await commitData((prev) => {
+      const existingTokenIds = new Set(
+        prev.combat.combatants.map((c) => c.tokenId).filter(Boolean)
+      );
+      const nextCombatants = [...prev.combat.combatants];
+      for (const tok of tokens) {
+        if (existingTokenIds.has(tok.id)) continue;
+        const charId = prev.tokenLinks[tok.id];
+        const char = prev.characters.find((c) => c.id === charId);
+        if (char) {
+          const rolled = rollRedInitiative(char.stats.REF);
+          nextCombatants.push(buildCombatantFromCharacter(char, tok, rolled));
+        } else {
+          const rolled = rollRedInitiative(6);
+          nextCombatants.push({
+            id: tok.id,
+            tokenId: tok.id,
+            name: tok.name,
+            avatarUrl: tok.imageUrl,
+            ref: 6,
+            roll: rolled.roll,
+            initiative: rolled.total,
+            currentHp: 35,
+            maxHp: 35,
+            headSp: 11,
+            headMaxSp: 11,
+            bodySp: 11,
+            bodyMaxSp: 11,
+            hidden: !tok.visible,
+            isNpc: false,
+          });
+        }
+        existingTokenIds.add(tok.id);
+      }
+      return {
+        ...prev,
+        combat: { ...prev.combat, combatants: sortCombatants(nextCombatants) },
+      };
+    });
+    setLastLog(`已将场景全部 ${tokens.length} 个 Token 加入顶部先攻栏`);
+  }, [commitData]);
 
   const rollAllInitiatives = useCallback(async () => {
     await commitData((prev) => {
@@ -782,6 +875,8 @@ export function useRedSuite() {
     linkTokenToCharacter,
     addSelectedTokensToCombat,
     addCharacterToCombat,
+    addAllCharactersToCombat,
+    addAllSceneTokensToCombat,
     rollAllInitiatives,
     rollSingleInitiative,
     updateCombatant,
