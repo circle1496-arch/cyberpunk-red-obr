@@ -242,16 +242,10 @@ export async function focusTokenOnMap(tokenId?: string): Promise<void> {
 }
 
 export async function notifyUser(
-  message: string,
-  variant: "DEFAULT" | "INFO" | "SUCCESS" | "WARNING" | "ERROR" = "INFO"
+  _message: string,
+  _variant: "DEFAULT" | "INFO" | "SUCCESS" | "WARNING" | "ERROR" = "INFO"
 ): Promise<void> {
-  if (OBR.isAvailable) {
-    try {
-      await OBR.notification.show(message, variant);
-    } catch {
-      // ignore
-    }
-  }
+  // Disabled per user request: no top toast notification banners after operations
 }
 
 // =========================================================
