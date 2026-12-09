@@ -1,7 +1,7 @@
 # Cyberpunk RED Suite · 项目交接包（Handover Package）
 
 > 生成时间：2026-12-10  
-> 当前线上稳定版本：**`v3.6.0`**  
+> 当前线上稳定版本：**`v3.6.1`**  
 > Git `main` HEAD：**`439d816`**（工作区干净）  
 > Git `gh-pages` HEAD：**`72109e0`**
 

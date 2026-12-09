@@ -333,20 +333,34 @@ async function registerContextMenus() {
 }
 
 OBR.onReady(async () => {
-  const initialData = await loadRoomData();
-
+  // Always open all 3 floating HUDs immediately on room entry (never blocked by room metadata errors)
   await openInitiativeHud();
   await openQuickDock();
   await openQuickSearch();
-  await syncTokenOverlaysOnScene(initialData);
 
   await registerRightToolbarTools();
   await registerContextMenus();
 
+  try {
+    const initialData = await loadRoomData();
+    await syncTokenOverlaysOnScene(initialData);
+  } catch (err) {
+    console.warn("[RED Background] Initial room load warning:", err);
+  }
+
+  // Safety re-open once after viewport finishes mounting in case OBR ignored early popover open
+  window.setTimeout(() => {
+    openInitiativeHud().catch(() => {});
+  }, 600);
+
   OBR.scene.onReadyChange(async (ready) => {
     if (ready) {
-      const latest = await loadRoomData();
-      await syncTokenOverlaysOnScene(latest);
+      try {
+        const latest = await loadRoomData();
+        await syncTokenOverlaysOnScene(latest);
+      } catch (err) {
+        console.warn("[RED Background] Scene ready sync warning:", err);
+      }
     }
   });
 

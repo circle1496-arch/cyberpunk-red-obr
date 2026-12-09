@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Play,
   Eye,
@@ -7,17 +7,23 @@ import {
   PanelBottom,
   RotateCcw,
   Send,
+  Database,
+  RefreshCw,
+  Trash2,
 } from "lucide-react";
 import {
   broadcastSyncViewport,
   broadcastTransition,
+  cleanupLegacyRoomMetadata,
   closeInitiativeHud,
   closeQuickDock,
   closeQuickSearch,
+  inspectRoomMetadataUsage,
   openInitiativeHud,
   openQuickDock,
   openQuickSearch,
   resetAllPopoverPositions,
+  RoomMetadataUsageReport,
   TransitionPayload,
 } from "../services/obrBridge";
 
@@ -111,6 +117,44 @@ export const GmControlPanel: React.FC<GmControlPanelProps> = ({
   };
 
   const isGm = playerRole === "GM";
+  const [metaReport, setMetaReport] = useState<RoomMetadataUsageReport | null>(null);
+  const [metaBusy, setMetaBusy] = useState(false);
+
+  const refreshMetaReport = async () => {
+    setMetaBusy(true);
+    try {
+      const report = await inspectRoomMetadataUsage();
+      setMetaReport(report);
+    } catch {
+      // ignore
+    } finally {
+      setMetaBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isGm) {
+      refreshMetaReport();
+    }
+  }, [isGm]);
+
+  const handleCleanupLegacy = async () => {
+    setMetaBusy(true);
+    try {
+      const res = await cleanupLegacyRoomMetadata();
+      const report = await inspectRoomMetadataUsage();
+      setMetaReport(report);
+      onLog(
+        res.removedKeys.length > 0
+          ? `已清理 ${res.removedKeys.length} 个旧版遗留键，当前房间元数据 ${(res.afterBytes / 1024).toFixed(2)} kB`
+          : `已瘦身 RED 房间元数据，当前房间总计 ${(res.afterBytes / 1024).toFixed(2)} kB`
+      );
+    } catch (err) {
+      onLog(`清理失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setMetaBusy(false);
+    }
+  };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -348,6 +392,106 @@ export const GmControlPanel: React.FC<GmControlPanelProps> = ({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Room Metadata Quota Diagnostics & Legacy Cleanup (GM Only) */}
+      {isGm && (
+        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div className="card-title">
+            <span>
+              <Database size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />
+              房间元数据体检 · ROOM METADATA (16 kB 上限)
+            </span>
+            <div className="row" style={{ gap: 4 }}>
+              <button
+                className="btn btn-ghost btn-sm"
+                disabled={metaBusy}
+                onClick={refreshMetaReport}
+                title="刷新元数据占用检测"
+              >
+                <RefreshCw size={11} />
+              </button>
+              <button
+                className="btn btn-cyan btn-sm"
+                disabled={metaBusy}
+                onClick={handleCleanupLegacy}
+                title="原子清除旧版遗留键并压缩 RED 房间数据"
+              >
+                <Trash2 size={11} /> 清理遗留
+              </button>
+            </div>
+          </div>
+
+          {metaReport ? (
+            <>
+              <div className="row-between" style={{ fontSize: 11 }}>
+                <span style={{ color: "var(--text-muted)" }}>
+                  全房总计:{" "}
+                  <strong
+                    style={{
+                      color:
+                        metaReport.totalBytes > 14000
+                          ? "var(--red-bright)"
+                          : metaReport.totalBytes > 10000
+                          ? "var(--amber)"
+                          : "var(--green)",
+                    }}
+                  >
+                    {(metaReport.totalBytes / 1024).toFixed(2)} kB
+                  </strong>{" "}
+                  / 16.00 kB
+                </span>
+                <span style={{ color: "var(--cyan)", fontFamily: "var(--font-mono)" }}>
+                  RED 占用: {(metaReport.redSuiteBytes / 1024).toFixed(2)} kB
+                </span>
+              </div>
+
+              {metaReport.legacyRedKeys.length > 0 && (
+                <div style={{ fontSize: 11, color: "var(--amber)" }}>
+                  检测到 {metaReport.legacyRedKeys.length} 个旧版遗留键，请点击右上角「清理遗留」释放空间。
+                </div>
+              )}
+
+              {metaReport.entries.length > 0 && (
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 3,
+                    fontSize: 10,
+                    fontFamily: "var(--font-mono)",
+                    color: "var(--text-muted)",
+                    maxHeight: 96,
+                    overflowY: "auto",
+                  }}
+                >
+                  {metaReport.entries.slice(0, 6).map((e) => (
+                    <div key={e.key} className="row-between">
+                      <span
+                        style={{
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                          maxWidth: "74%",
+                          color: e.isLegacyRed
+                            ? "var(--amber)"
+                            : e.isRedSuite
+                            ? "var(--cyan)"
+                            : "var(--text-muted)",
+                        }}
+                      >
+                        {e.key}
+                      </span>
+                      <span>{(e.bytes / 1024).toFixed(2)} kB</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : (
+            <div style={{ fontSize: 11, color: "var(--text-dim)" }}>正在读取房间元数据占用...</div>
+          )}
         </div>
       )}
     </div>

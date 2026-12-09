@@ -13,6 +13,10 @@ import { TOKEN_STATUS_META } from "../utils/redDice";
 
 export const PLUGIN_ID = "com.redsuite.obr";
 export const ROOM_META_KEY = `${PLUGIN_ID}/room-data`;
+const LEGACY_ROOM_CHARS_KEY = `${PLUGIN_ID}/characters`;
+const LEGACY_ROOM_COMBAT_KEY = `${PLUGIN_ID}/combat`;
+const LEGACY_ROOM_DICE_KEY = `${PLUGIN_ID}/dice`;
+export const OBR_ROOM_META_LIMIT_BYTES = 16384;
 export const OVERLAY_META_KEY = `${PLUGIN_ID}/token-overlay`;
 export const OVERLAY_PART_KEY = `${PLUGIN_ID}/token-overlay-part`;
 export const TEMPLATE_META_KEY = `${PLUGIN_ID}/tactical-template`;
@@ -400,34 +404,74 @@ export async function loadRoomSyncData(options?: {
 
   const meta = await OBR.room.getMetadata();
   const saved = meta[ROOM_META_KEY] as Record<string, any> | undefined;
+  const orphanedKeys = Object.keys(meta).filter(
+    (k) => k.startsWith(`${PLUGIN_ID}/`) && k !== ROOM_META_KEY
+  );
 
-  if (!saved) {
+  // Also check legacy 4-key split (v3.5.6) data if present
+  const legacyCharsFromKey = Array.isArray(meta[LEGACY_ROOM_CHARS_KEY])
+    ? (meta[LEGACY_ROOM_CHARS_KEY] as RedCharacter[])
+    : undefined;
+  const legacyDiceFromKey = Array.isArray(meta[LEGACY_ROOM_DICE_KEY])
+    ? (meta[LEGACY_ROOM_DICE_KEY] as DiceRollRecord[])
+    : undefined;
+  const legacyCombatFromKey =
+    meta[LEGACY_ROOM_COMBAT_KEY] && typeof meta[LEGACY_ROOM_COMBAT_KEY] === "object"
+      ? (meta[LEGACY_ROOM_COMBAT_KEY] as RedSuiteRoomSyncData["combat"])
+      : undefined;
+
+  if (!saved && orphanedKeys.length === 0) {
     return createDefaultRoomSyncData();
   }
 
-  const slim = sanitizeRoomSyncData(saved as Partial<RedSuiteRoomSyncData>);
+  const baseSync = sanitizeRoomSyncData((saved || {}) as Partial<RedSuiteRoomSyncData>);
+  const slim: RedSuiteRoomSyncData =
+    baseSync.combat.combatants.length === 0 &&
+    legacyCombatFromKey &&
+    Array.isArray(legacyCombatFromKey.combatants) &&
+    legacyCombatFromKey.combatants.length > 0
+      ? sanitizeRoomSyncData({ ...baseSync, combat: legacyCombatFromKey })
+      : baseSync;
 
-  // Detect legacy v3.5.5 bloated metadata (characters / diceLog / music / heavy avatarUrls)
+  // Detect legacy v3.5.5 bloated metadata OR v3.5.6 orphaned 4-key split keys
   const hasLegacyBloat =
-    "characters" in saved ||
-    "music" in saved ||
-    "diceLog" in saved ||
-    (Array.isArray(saved.combat?.combatants) &&
-      saved.combat.combatants.some((c: any) => Boolean(c?.tokenId && c?.avatarUrl)));
+    orphanedKeys.length > 0 ||
+    Boolean(
+      saved &&
+        ("characters" in saved ||
+          "music" in saved ||
+          "diceLog" in saved ||
+          (Array.isArray(saved.combat?.combatants) &&
+            saved.combat.combatants.some((c: any) => Boolean(c?.tokenId && c?.avatarUrl))))
+    );
 
   if (options?.migrateLegacy !== false && hasLegacyBloat) {
-    // Rescue characters & diceLog into local per-room storage BEFORE slimming OBR room metadata
-    if (Array.isArray(saved.characters) && saved.characters.length > 0) {
-      loadCharactersLocal(roomId, saved.characters as RedCharacter[]);
+    // Rescue characters & diceLog into local per-room storage BEFORE atomically deleting legacy keys
+    const legacyChars =
+      (Array.isArray(saved?.characters) && saved!.characters.length > 0
+        ? (saved!.characters as RedCharacter[])
+        : undefined) || legacyCharsFromKey;
+    if (legacyChars && legacyChars.length > 0) {
+      loadCharactersLocal(roomId, legacyChars);
     }
-    if (Array.isArray(saved.diceLog) && saved.diceLog.length > 0) {
-      loadDiceLogLocal(roomId, saved.diceLog as DiceRollRecord[]);
+
+    const legacyDice =
+      (Array.isArray(saved?.diceLog) && saved!.diceLog.length > 0
+        ? (saved!.diceLog as DiceRollRecord[])
+        : undefined) || legacyDiceFromKey;
+    if (legacyDice && legacyDice.length > 0) {
+      loadDiceLogLocal(roomId, legacyDice);
     }
-    // Rewrite slimmed metadata if GM so any room that previously hit 16 kB is healed immediately
+
+    // Atomically delete ALL orphaned RED keys (set to undefined) + write slimmed room-data in ONE transaction
     try {
       const role = await OBR.player.getRole();
       if (role === "GM") {
-        await OBR.room.setMetadata({ [ROOM_META_KEY]: slim });
+        const atomicPatch: Record<string, unknown> = { [ROOM_META_KEY]: slim };
+        for (const oldKey of orphanedKeys) {
+          atomicPatch[oldKey] = undefined;
+        }
+        await OBR.room.setMetadata(atomicPatch);
         emitLocalBus({ type: "room-sync", roomId, syncData: slim });
       }
     } catch (err) {
@@ -436,6 +480,105 @@ export async function loadRoomSyncData(options?: {
   }
 
   return slim;
+}
+
+export interface RoomMetadataUsageReport {
+  totalBytes: number;
+  limitBytes: number;
+  redSuiteBytes: number;
+  legacyRedKeys: string[];
+  entries: Array<{
+    key: string;
+    bytes: number;
+    isRedSuite: boolean;
+    isLegacyRed: boolean;
+  }>;
+}
+
+function byteSizeOfJson(value: unknown): number {
+  try {
+    return new TextEncoder().encode(JSON.stringify(value)).length;
+  } catch {
+    return 0;
+  }
+}
+
+export async function inspectRoomMetadataUsage(): Promise<RoomMetadataUsageReport> {
+  if (!OBR.isAvailable) {
+    const sync = await loadRoomSyncData({ migrateLegacy: false });
+    const bytes = byteSizeOfJson(sync);
+    return {
+      totalBytes: bytes,
+      limitBytes: OBR_ROOM_META_LIMIT_BYTES,
+      redSuiteBytes: bytes,
+      legacyRedKeys: [],
+      entries: [{ key: ROOM_META_KEY, bytes, isRedSuite: true, isLegacyRed: false }],
+    };
+  }
+
+  const meta = await OBR.room.getMetadata();
+  const totalBytes = byteSizeOfJson(meta);
+  let redSuiteBytes = 0;
+  const legacyRedKeys: string[] = [];
+
+  const entries = Object.entries(meta)
+    .map(([key, val]) => {
+      const bytes = byteSizeOfJson({ [key]: val });
+      const isRedSuite = key.startsWith(`${PLUGIN_ID}/`);
+      const isLegacyRed = isRedSuite && key !== ROOM_META_KEY;
+      if (isRedSuite) redSuiteBytes += bytes;
+      if (isLegacyRed) legacyRedKeys.push(key);
+      return { key, bytes, isRedSuite, isLegacyRed };
+    })
+    .sort((a, b) => b.bytes - a.bytes);
+
+  return {
+    totalBytes,
+    limitBytes: OBR_ROOM_META_LIMIT_BYTES,
+    redSuiteBytes,
+    legacyRedKeys,
+    entries,
+  };
+}
+
+export async function cleanupLegacyRoomMetadata(): Promise<{
+  removedKeys: string[];
+  afterBytes: number;
+}> {
+  if (!OBR.isAvailable) {
+    const report = await inspectRoomMetadataUsage();
+    return { removedKeys: [], afterBytes: report.totalBytes };
+  }
+
+  const roomId = getStorageRoomId();
+  const meta = await OBR.room.getMetadata();
+  const saved = meta[ROOM_META_KEY] as Record<string, any> | undefined;
+  const orphanedKeys = Object.keys(meta).filter(
+    (k) => k.startsWith(`${PLUGIN_ID}/`) && k !== ROOM_META_KEY
+  );
+
+  // Rescue any legacy characters before wiping
+  const legacyChars =
+    (Array.isArray(saved?.characters) && saved!.characters.length > 0
+      ? (saved!.characters as RedCharacter[])
+      : undefined) ||
+    (Array.isArray(meta[LEGACY_ROOM_CHARS_KEY])
+      ? (meta[LEGACY_ROOM_CHARS_KEY] as RedCharacter[])
+      : undefined);
+  if (legacyChars && legacyChars.length > 0) {
+    loadCharactersLocal(roomId, legacyChars);
+  }
+
+  const slim = sanitizeRoomSyncData((saved || {}) as Partial<RedSuiteRoomSyncData>);
+  const atomicPatch: Record<string, unknown> = { [ROOM_META_KEY]: slim };
+  for (const oldKey of orphanedKeys) {
+    atomicPatch[oldKey] = undefined;
+  }
+  await OBR.room.setMetadata(atomicPatch);
+  emitLocalBus({ type: "room-sync", roomId, syncData: slim });
+
+  const after = await inspectRoomMetadataUsage();
+  return { removedKeys: orphanedKeys, afterBytes: after.totalBytes };
 }
 
 export async function saveRoomSyncData(data: RedSuiteRoomSyncData): Promise<RedSuiteRoomSyncData> {
@@ -618,11 +761,18 @@ export function savePopoverPos(key: FloatingHudKey, pos: { left: number; top: nu
   }
 }
 
+async function getSafeViewportSize(): Promise<{ vw: number; vh: number }> {
+  const rawW = OBR.isAvailable ? await OBR.viewport.getWidth() : window.innerWidth;
+  const rawH = OBR.isAvailable ? await OBR.viewport.getHeight() : window.innerHeight;
+  const vw = rawW && rawW > 120 ? rawW : window.screen?.availWidth || 1280;
+  const vh = rawH && rawH > 120 ? rawH : window.screen?.availHeight || 800;
+  return { vw, vh };
+}
+
 export async function getDefaultPopoverPos(
   key: FloatingHudKey
 ): Promise<{ left: number; top: number }> {
-  const vw = OBR.isAvailable ? await OBR.viewport.getWidth() : window.innerWidth;
-  const vh = OBR.isAvailable ? await OBR.viewport.getHeight() : window.innerHeight;
+  const { vw, vh } = await getSafeViewportSize();
   if (key === "hud") return { left: Math.round(vw / 2), top: 10 };
   if (key === "dock") return { left: 16, top: Math.max(80, vh - 16) };
   return { left: Math.max(320, vw - 66), top: 10 };
@@ -631,7 +781,14 @@ export async function getDefaultPopoverPos(
 export async function getPopoverOriginPos(
   key: FloatingHudKey
 ): Promise<{ left: number; top: number }> {
-  return getSavedPopoverPos(key) || (await getDefaultPopoverPos(key));
+  const saved = getSavedPopoverPos(key);
+  if (!saved) return getDefaultPopoverPos(key);
+  const { vw, vh } = await getSafeViewportSize();
+  // Clamp saved positions inside current viewport so HUDs never open off-screen
+  return {
+    left: Math.max(20, Math.min(vw - 20, saved.left)),
+    top: Math.max(6, Math.min(vh - 10, saved.top)),
+  };
 }
 
 function getFloatingPopoverSpec(key: FloatingHudKey) {
@@ -724,7 +881,7 @@ export async function resetAllPopoverPositions(): Promise<void> {
 export async function openInitiativeHud(): Promise<void> {
   if (!OBR.isAvailable) return;
   try {
-    const vw = await OBR.viewport.getWidth();
+    const { vw } = await getSafeViewportSize();
     const width = Math.min(740, Math.max(440, Math.round(vw * 0.62)));
     const pos = await getPopoverOriginPos("hud");
     await OBR.popover.open({
@@ -740,8 +897,8 @@ export async function openInitiativeHud(): Promise<void> {
       disableClickAway: true,
       marginThreshold: 0,
     });
-  } catch {
-    // ignore
+  } catch (err) {
+    console.warn("[RED Suite] openInitiativeHud failed:", err);
   }
 }
 
