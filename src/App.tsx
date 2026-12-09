@@ -4,6 +4,7 @@ import { useRedSuite } from "./hooks/useRedSuite";
 import { CombatPanel } from "./components/CombatPanel";
 import { CharacterPanel } from "./components/CharacterPanel";
 import { TokenSyncPanel } from "./components/TokenSyncPanel";
+import { openInitiativeHud } from "./services/obrBridge";
 
 type TabId = "combat" | "characters" | "tokens";
 
@@ -83,6 +84,14 @@ export const App: React.FC = () => {
             onStepTurn={suite.stepTurn}
             onApplyDamage={suite.applyDamageToCombatant}
             onFocusToken={suite.focusTokenOnMap}
+            onOpenHud={async () => {
+              if (suite.isObr) {
+                await openInitiativeHud();
+                suite.setLastLog("已打开顶部先攻顺序悬浮窗");
+              } else {
+                window.open(`${import.meta.env.BASE_URL}?mode=hud`, "_blank", "width=620,height=220");
+              }
+            }}
           />
         )}
 
@@ -111,6 +120,7 @@ export const App: React.FC = () => {
             settings={suite.data.settings}
             onRefreshTokens={suite.refreshTokens}
             onLinkToken={suite.linkTokenToCharacter}
+            onToggleTokenBar={suite.toggleTokenBarVisibility}
             onUpdateSettings={suite.updateSettings}
             onFocusToken={suite.focusTokenOnMap}
             onAddCharacterToCombat={async (char) => {

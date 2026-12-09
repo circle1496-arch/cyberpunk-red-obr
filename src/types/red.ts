@@ -104,7 +104,9 @@ export interface CombatState {
 }
 
 export interface RedSuiteSettings {
+  showTokenHealthBar: boolean;
   showTokenOverlay: boolean;
+  hiddenBarTokenIds: string[];
   autoCenterCamera: boolean;
   gmOnlyEdit: boolean;
 }

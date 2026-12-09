@@ -1,4 +1,4 @@
-import OBR, { buildText, isImage, Item } from "@owlbear-rodeo/sdk";
+import OBR, { buildShape, buildText, isImage, Item } from "@owlbear-rodeo/sdk";
 import {
   Combatant,
   RedCharacter,
@@ -11,7 +11,9 @@ import { calcMaxHp, getWoundState } from "../utils/redRules";
 export const PLUGIN_ID = "com.redsuite.obr";
 export const ROOM_META_KEY = `${PLUGIN_ID}/room-data`;
 export const OVERLAY_META_KEY = `${PLUGIN_ID}/token-overlay`;
+export const OVERLAY_PART_KEY = `${PLUGIN_ID}/token-overlay-part`;
 export const CONTEXT_MENU_ID = `${PLUGIN_ID}/toggle-combat`;
+export const HUD_POPOVER_ID = `${PLUGIN_ID}/initiative-hud`;
 const LOCAL_STORAGE_KEY = "obr_cyberpunk_red_suite_v1";
 
 export function createDefaultRoomData(): RedSuiteRoomData {
@@ -25,7 +27,9 @@ export function createDefaultRoomData(): RedSuiteRoomData {
     },
     tokenLinks: {},
     settings: {
+      showTokenHealthBar: true,
       showTokenOverlay: true,
+      hiddenBarTokenIds: [],
       autoCenterCamera: true,
       gmOnlyEdit: false,
     },
@@ -64,6 +68,7 @@ export async function saveRoomData(data: RedSuiteRoomData): Promise<void> {
   if (!OBR.isAvailable) {
     try {
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(data));
+      window.dispatchEvent(new CustomEvent("red-suite-local-sync", { detail: data }));
     } catch {
       // ignore
     }
@@ -87,6 +92,9 @@ function mergeRoomData(saved: Partial<RedSuiteRoomData>): RedSuiteRoomData {
     settings: {
       ...def.settings,
       ...(saved.settings || {}),
+      hiddenBarTokenIds: Array.isArray(saved.settings?.hiddenBarTokenIds)
+        ? saved.settings!.hiddenBarTokenIds
+        : [],
     },
   };
 }
@@ -200,7 +208,52 @@ export async function notifyUser(
 }
 
 /**
- * Sync HP / Seriously Wounded / Head & Body SP overlays onto OBR scene tokens.
+ * Open or close the top-center Floating Initiative HUD popover in Owlbear Rodeo
+ */
+export async function openInitiativeHud(): Promise<void> {
+  if (!OBR.isAvailable) return;
+  try {
+    const vw = await OBR.viewport.getWidth();
+    const width = Math.min(720, Math.max(420, Math.round(vw * 0.62)));
+    await OBR.popover.open({
+      id: HUD_POPOVER_ID,
+      url: `${import.meta.env.BASE_URL}?mode=hud`,
+      width,
+      height: 186,
+      anchorReference: "POSITION",
+      anchorPosition: { left: Math.round(vw / 2), top: 10 },
+      anchorOrigin: { horizontal: "CENTER", vertical: "TOP" },
+      transformOrigin: { horizontal: "CENTER", vertical: "TOP" },
+      hidePaper: true,
+      disableClickAway: true,
+      marginThreshold: 0,
+    });
+  } catch (err) {
+    console.warn("[RED Suite] Failed to open Initiative HUD:", err);
+  }
+}
+
+export async function closeInitiativeHud(): Promise<void> {
+  if (!OBR.isAvailable) return;
+  try {
+    await OBR.popover.close(HUD_POPOVER_ID);
+  } catch {
+    // ignore
+  }
+}
+
+export async function resizeInitiativeHud(height: number): Promise<void> {
+  if (!OBR.isAvailable) return;
+  try {
+    await OBR.popover.setHeight(HUD_POPOVER_ID, height);
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Sync Cyberpunk-styled HP bars + SP/Wound text overlays onto OBR scene tokens.
+ * Respects settings.showTokenHealthBar, settings.showTokenOverlay, and per-token hiddenBarTokenIds.
  */
 export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<void> {
   if (!OBR.isAvailable) return;
@@ -209,11 +262,15 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
 
   try {
     const allItems = await OBR.scene.items.getItems();
-    const existingOverlays = allItems.filter(
-      (item) => Boolean(item.metadata?.[OVERLAY_META_KEY])
+    const existingOverlays = allItems.filter((item) =>
+      Boolean(item.metadata?.[OVERLAY_META_KEY])
     );
 
-    if (!data.settings.showTokenOverlay) {
+    const showBar = data.settings.showTokenHealthBar;
+    const showText = data.settings.showTokenOverlay;
+    const hiddenSet = new Set(data.settings.hiddenBarTokenIds || []);
+
+    if (!showBar && !showText) {
       if (existingOverlays.length > 0) {
         await OBR.scene.items.deleteItems(existingOverlays.map((i) => i.id));
       }
@@ -227,7 +284,6 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
       }
     }
 
-    // Build desired overlay status per tokenId
     const desired = new Map<
       string,
       {
@@ -239,8 +295,9 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
       }
     >();
 
-    // 1. From linked character sheets
+    // 1. Linked character sheets
     for (const [tokenId, charId] of Object.entries(data.tokenLinks)) {
+      if (hiddenSet.has(tokenId)) continue;
       const token = tokenMap.get(tokenId);
       const char = data.characters.find((c) => c.id === charId);
       if (token && char) {
@@ -255,9 +312,9 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
       }
     }
 
-    // 2. From combatants with tokenId (takes precedence if unlinked)
+    // 2. Combatants with tokenId
     for (const c of data.combat.combatants) {
-      if (c.tokenId && tokenMap.has(c.tokenId) && !desired.has(c.tokenId)) {
+      if (c.tokenId && !hiddenSet.has(c.tokenId) && tokenMap.has(c.tokenId) && !desired.has(c.tokenId)) {
         desired.set(c.tokenId, {
           hp: c.currentHp,
           maxHp: c.maxHp,
@@ -268,13 +325,21 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
       }
     }
 
-    const existingByToken = new Map<string, Item>();
+    // Map existing overlays by `${tokenId}:${part}`
+    const existingByKey = new Map<string, Item>();
     const toDelete: string[] = [];
 
     for (const ov of existingOverlays) {
       const tid = String(ov.metadata[OVERLAY_META_KEY]);
-      if (desired.has(tid) && !existingByToken.has(tid)) {
-        existingByToken.set(tid, ov);
+      const part = String(ov.metadata[OVERLAY_PART_KEY] || "label");
+      const needed =
+        desired.has(tid) &&
+        ((part === "label" && showText) ||
+          ((part === "bar-bg" || part === "bar-fill") && showBar));
+      const key = `${tid}:${part}`;
+
+      if (needed && !existingByKey.has(key)) {
+        existingByKey.set(key, ov);
       } else {
         toDelete.push(ov.id);
       }
@@ -284,9 +349,18 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
       await OBR.scene.items.deleteItems(toDelete);
     }
 
+    const dpi = await OBR.scene.grid.getDpi();
+    const barWidth = Math.round(dpi * 0.92);
+    const barHeight = Math.max(12, Math.round(dpi * 0.12));
+    const barPadding = 2;
+
     const toAdd: Item[] = [];
     const toUpdateIds: string[] = [];
-    const updatePayload = new Map<
+    const shapeUpdates = new Map<
+      string,
+      { width?: number; fillColor?: string; strokeColor?: string; visible: boolean }
+    >();
+    const textUpdates = new Map<
       string,
       { text: string; color: string; visible: boolean }
     >();
@@ -295,69 +369,171 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
       const token = tokenMap.get(tokenId);
       if (!token) continue;
 
+      const ratio = Math.max(0, Math.min(1, status.hp / Math.max(1, status.maxHp)));
       const wound = getWoundState(status.hp, status.maxHp);
-      const woundTag =
+
+      // Cyberpunk RED HUD color palette:
+      // Healthy: Neon Crimson fill (#FF2A3C) + Cyan tech border (#00E5FF)
+      // Seriously Wounded: Amber fill (#FFB020) + Amber border (#FFB020)
+      // Mortally Wounded: Empty fill + Flashing Red border (#FF2A3C)
+      const frameStroke =
         wound === "mortally_wounded"
-          ? " [濒死]"
+          ? "#FF2A3C"
           : wound === "seriously_wounded"
-          ? " [重伤-2]"
-          : "";
-      const labelText = `HP ${status.hp}/${status.maxHp}${woundTag} · 头${status.headSp} 躯${status.bodySp}`;
-      const fillColor =
+          ? "#FFB020"
+          : "#00E5FF";
+      const fillBarColor =
+        wound === "seriously_wounded" ? "#FFB020" : "#FF2A3C";
+      const textColor =
         wound === "mortally_wounded"
           ? "#FF2A3C"
           : wound === "seriously_wounded"
           ? "#FFB020"
           : "#00E5FF";
 
-      const existing = existingByToken.get(tokenId);
-      if (existing) {
-        toUpdateIds.push(existing.id);
-        updatePayload.set(existing.id, {
-          text: labelText,
-          color: fillColor,
-          visible: status.visible,
-        });
-      } else {
-        const dpi = await OBR.scene.grid.getDpi();
-        const offsetY = Math.round(dpi * 0.62);
-        const textItem = buildText()
-          .plainText(labelText)
-          .fontSize(18)
-          .fontWeight(700)
-          .textAlign("CENTER")
-          .textAlignVertical("MIDDLE")
-          .fillColor(fillColor)
-          .strokeColor("#0C0D11")
-          .strokeWidth(4)
-          .position({ x: token.position.x, y: token.position.y + offsetY })
-          .attachedTo(tokenId)
-          .layer("ATTACHMENT")
-          .locked(true)
-          .disableHit(true)
-          .visible(status.visible)
-          .metadata({ [OVERLAY_META_KEY]: tokenId })
-          .build();
-        toAdd.push(textItem);
+      const barX = token.position.x - barWidth / 2;
+      const barY = token.position.y + Math.round(dpi * 0.42);
+      const innerMaxWidth = Math.max(4, barWidth - barPadding * 2);
+      const fillWidth = Math.max(0, Math.round(innerMaxWidth * ratio));
+
+      // --- Part 1: Cyberpunk Health Bar Track (bar-bg) ---
+      if (showBar) {
+        const bgKey = `${tokenId}:bar-bg`;
+        const existingBg = existingByKey.get(bgKey);
+        if (existingBg) {
+          toUpdateIds.push(existingBg.id);
+          shapeUpdates.set(existingBg.id, {
+            strokeColor: frameStroke,
+            visible: status.visible,
+          });
+        } else {
+          const bgShape = buildShape()
+            .shapeType("RECTANGLE")
+            .width(barWidth)
+            .height(barHeight)
+            .fillColor("#090C14")
+            .fillOpacity(0.92)
+            .strokeColor(frameStroke)
+            .strokeOpacity(0.95)
+            .strokeWidth(2.5)
+            .position({ x: barX, y: barY })
+            .attachedTo(tokenId)
+            .layer("ATTACHMENT")
+            .locked(true)
+            .disableHit(true)
+            .visible(status.visible)
+            .metadata({ [OVERLAY_META_KEY]: tokenId, [OVERLAY_PART_KEY]: "bar-bg" })
+            .build();
+          toAdd.push(bgShape);
+        }
+
+        // --- Part 2: Cyberpunk Health Bar Fill (bar-fill) ---
+        const fillKey = `${tokenId}:bar-fill`;
+        const existingFill = existingByKey.get(fillKey);
+        const fillVisible = status.visible && fillWidth > 0;
+        if (existingFill) {
+          toUpdateIds.push(existingFill.id);
+          shapeUpdates.set(existingFill.id, {
+            width: Math.max(1, fillWidth),
+            fillColor: fillBarColor,
+            visible: fillVisible,
+          });
+        } else {
+          const fillShape = buildShape()
+            .shapeType("RECTANGLE")
+            .width(Math.max(1, fillWidth))
+            .height(Math.max(4, barHeight - barPadding * 2))
+            .fillColor(fillBarColor)
+            .fillOpacity(0.95)
+            .strokeColor(fillBarColor)
+            .strokeOpacity(0)
+            .strokeWidth(0)
+            .position({ x: barX + barPadding, y: barY + barPadding })
+            .attachedTo(tokenId)
+            .layer("ATTACHMENT")
+            .locked(true)
+            .disableHit(true)
+            .visible(fillVisible)
+            .metadata({ [OVERLAY_META_KEY]: tokenId, [OVERLAY_PART_KEY]: "bar-fill" })
+            .build();
+          toAdd.push(fillShape);
+        }
+      }
+
+      // --- Part 3: Compact Text Label (HP / Wound / Head & Body SP) ---
+      if (showText) {
+        const woundTag =
+          wound === "mortally_wounded"
+            ? " [濒死]"
+            : wound === "seriously_wounded"
+            ? " [重伤-2]"
+            : "";
+        const labelText = `HP ${status.hp}/${status.maxHp}${woundTag} · 头${status.headSp} 躯${status.bodySp}`;
+        const labelY = showBar
+          ? barY + barHeight + Math.round(dpi * 0.11)
+          : token.position.y + Math.round(dpi * 0.56);
+
+        const labelKey = `${tokenId}:label`;
+        const existingLabel = existingByKey.get(labelKey);
+        if (existingLabel) {
+          toUpdateIds.push(existingLabel.id);
+          textUpdates.set(existingLabel.id, {
+            text: labelText,
+            color: textColor,
+            visible: status.visible,
+          });
+        } else {
+          const textItem = buildText()
+            .plainText(labelText)
+            .fontSize(15)
+            .fontWeight(700)
+            .textAlign("CENTER")
+            .textAlignVertical("MIDDLE")
+            .fillColor(textColor)
+            .strokeColor("#0A0C12")
+            .strokeWidth(4)
+            .position({ x: token.position.x, y: labelY })
+            .attachedTo(tokenId)
+            .layer("ATTACHMENT")
+            .locked(true)
+            .disableHit(true)
+            .visible(status.visible)
+            .metadata({ [OVERLAY_META_KEY]: tokenId, [OVERLAY_PART_KEY]: "label" })
+            .build();
+          toAdd.push(textItem);
+        }
       }
     }
 
     if (toAdd.length > 0) {
       await OBR.scene.items.addItems(toAdd);
     }
+
     if (toUpdateIds.length > 0) {
       await OBR.scene.items.updateItems(toUpdateIds, (items) => {
         for (const item of items) {
-          const payload = updatePayload.get(item.id);
-          if (!payload) continue;
-          const tItem = item as any;
-          if (tItem.text) {
-            tItem.text.plainText = payload.text;
-            if (tItem.text.style) {
-              tItem.text.style.fillColor = payload.color;
+          const sUp = shapeUpdates.get(item.id);
+          if (sUp) {
+            const shapeItem = item as any;
+            if (typeof sUp.width === "number") shapeItem.width = sUp.width;
+            if (shapeItem.style) {
+              if (sUp.fillColor) shapeItem.style.fillColor = sUp.fillColor;
+              if (sUp.strokeColor) shapeItem.style.strokeColor = sUp.strokeColor;
             }
+            item.visible = sUp.visible;
           }
-          item.visible = payload.visible;
+
+          const tUp = textUpdates.get(item.id);
+          if (tUp) {
+            const textItem = item as any;
+            if (textItem.text) {
+              textItem.text.plainText = tUp.text;
+              if (textItem.text.style) {
+                textItem.text.style.fillColor = tUp.color;
+              }
+            }
+            item.visible = tUp.visible;
+          }
         }
       });
     }

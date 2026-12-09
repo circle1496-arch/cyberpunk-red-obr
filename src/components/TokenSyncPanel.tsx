@@ -7,6 +7,8 @@ import {
   Shield,
   Sliders,
   Swords,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import {
   DamageLocation,
@@ -25,6 +27,7 @@ interface TokenSyncPanelProps {
   settings: RedSuiteSettings;
   onRefreshTokens: () => Promise<void>;
   onLinkToken: (tokenId: string, characterId: string | null) => Promise<void>;
+  onToggleTokenBar: (tokenId: string) => Promise<void>;
   onUpdateSettings: (patch: Partial<RedSuiteSettings>) => Promise<void>;
   onFocusToken: (tokenId?: string) => Promise<void>;
   onAddCharacterToCombat: (char: RedCharacter) => Promise<void>;
@@ -45,6 +48,7 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
   settings,
   onRefreshTokens,
   onLinkToken,
+  onToggleTokenBar,
   onUpdateSettings,
   onFocusToken,
   onAddCharacterToCombat,
@@ -70,12 +74,23 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
         <label className="row" style={{ fontSize: 12, cursor: "pointer" }}>
           <input
             type="checkbox"
+            checked={settings.showTokenHealthBar}
+            onChange={(e) =>
+              onUpdateSettings({ showTokenHealthBar: e.target.checked })
+            }
+          />
+          <span>在地图 Token 上显示赛博朋克风格血条</span>
+        </label>
+
+        <label className="row" style={{ fontSize: 12, cursor: "pointer" }}>
+          <input
+            type="checkbox"
             checked={settings.showTokenOverlay}
             onChange={(e) =>
               onUpdateSettings({ showTokenOverlay: e.target.checked })
             }
           />
-          <span>在地图 Token 下方同步显示 HP / 重伤 / 头身护甲 SP</span>
+          <span>在血条下方显示 HP / 重伤 / 头身护甲 SP 数值</span>
         </label>
 
         <label className="row" style={{ fontSize: 12, cursor: "pointer" }}>
@@ -156,6 +171,25 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
                 </div>
 
                 <div className="row" style={{ gap: 3 }}>
+                  <button
+                    className={`btn btn-icon ${
+                      (settings.hiddenBarTokenIds || []).includes(tok.id)
+                        ? "btn-ghost"
+                        : "btn-cyan"
+                    }`}
+                    title={
+                      (settings.hiddenBarTokenIds || []).includes(tok.id)
+                        ? "已隐藏此 Token 的地图血条（点击显示）"
+                        : "正在显示此 Token 的地图血条（点击隐藏）"
+                    }
+                    onClick={() => onToggleTokenBar(tok.id)}
+                  >
+                    {(settings.hiddenBarTokenIds || []).includes(tok.id) ? (
+                      <EyeOff size={13} />
+                    ) : (
+                      <Eye size={13} />
+                    )}
+                  </button>
                   <button
                     className="btn btn-ghost btn-icon"
                     title="定位到此 Token"

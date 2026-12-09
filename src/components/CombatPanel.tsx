@@ -12,6 +12,7 @@ import {
   Flame,
   Crosshair,
   Shield,
+  PanelTop,
 } from "lucide-react";
 import { CombatState, Combatant, DamageLocation } from "../types/red";
 import { calcSeriouslyWounded, getWoundState } from "../utils/redRules";
@@ -38,6 +39,7 @@ interface CombatPanelProps {
     ap: boolean
   ) => Promise<any>;
   onFocusToken: (tokenId?: string) => Promise<void>;
+  onOpenHud: () => Promise<void>;
 }
 
 export const CombatPanel: React.FC<CombatPanelProps> = ({
@@ -52,6 +54,7 @@ export const CombatPanel: React.FC<CombatPanelProps> = ({
   onStepTurn,
   onApplyDamage,
   onFocusToken,
+  onOpenHud,
 }) => {
   const [expandedDamageId, setExpandedDamageId] = useState<string | null>(null);
   const [editingInitId, setEditingInitId] = useState<string | null>(null);
@@ -134,6 +137,14 @@ export const CombatPanel: React.FC<CombatPanelProps> = ({
             title="将地图上当前选中的 Token 加入战斗列表"
           >
             <Plus size={13} /> 添加选中 Token
+          </button>
+
+          <button
+            className="btn btn-cyan btn-sm"
+            onClick={onOpenHud}
+            title="在地图顶部打开悬浮先攻顺序栏"
+          >
+            <PanelTop size={13} /> 顶部悬浮先攻栏
           </button>
         </div>
       </div>

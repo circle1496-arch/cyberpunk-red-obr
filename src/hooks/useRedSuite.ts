@@ -65,6 +65,15 @@ export function useRedSuite() {
         const tokens = await getSceneTokens();
         setSceneTokens(tokens);
         setReady(true);
+        const onLocalSync = (e: Event) => {
+          const detail = (e as CustomEvent<RedSuiteRoomData>).detail;
+          if (detail) {
+            dataRef.current = detail;
+            setData(detail);
+          }
+        };
+        window.addEventListener("red-suite-local-sync", onLocalSync);
+        cleanupFns = [() => window.removeEventListener("red-suite-local-sync", onLocalSync)];
         return;
       }
 
@@ -640,6 +649,39 @@ export function useRedSuite() {
     [upsertCharacter]
   );
 
+  const clearCombatants = useCallback(async () => {
+    await commitData((prev) => ({
+      ...prev,
+      combat: {
+        active: false,
+        round: 1,
+        turnIndex: 0,
+        combatants: [],
+      },
+    }));
+    setLastLog("已清空战斗先攻列表");
+  }, [commitData]);
+
+  const toggleTokenBarVisibility = useCallback(
+    async (tokenId: string) => {
+      await commitData((prev) => {
+        const list = prev.settings.hiddenBarTokenIds || [];
+        const exists = list.includes(tokenId);
+        const nextHidden = exists
+          ? list.filter((id) => id !== tokenId)
+          : [...list, tokenId];
+        return {
+          ...prev,
+          settings: {
+            ...prev.settings,
+            hiddenBarTokenIds: nextHidden,
+          },
+        };
+      });
+    },
+    [commitData]
+  );
+
   const updateSettings = useCallback(
     async (patch: Partial<RedSuiteRoomData["settings"]>) => {
       await commitData((prev) => ({
@@ -669,6 +711,8 @@ export function useRedSuite() {
     rollSingleInitiative,
     updateCombatant,
     removeCombatant,
+    clearCombatants,
+    toggleTokenBarVisibility,
     startOrEndCombat,
     stepTurn,
     applyDamageToCombatant,
