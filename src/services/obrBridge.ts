@@ -39,6 +39,8 @@ export type FloatingHudKey = "hud" | "dock" | "search";
 export interface TransitionPayload {
   title: string;
   subtitle?: string;
+  kicker?: string;
+  durationMs?: number;
   variant?:
     | "combat"
     | "netrun"
@@ -628,17 +630,20 @@ export async function showLocalTransitionOverlay(payload: TransitionPayload): Pr
   try {
     const vw = await OBR.viewport.getWidth();
     const vh = await OBR.viewport.getHeight();
+    const durationMs = Math.max(1500, Math.min(8000, payload.durationMs || 2800));
     const qs = new URLSearchParams({
       mode: "transition",
       title: payload.title,
       subtitle: payload.subtitle || "",
+      kicker: payload.kicker || "",
+      duration: String(durationMs),
       variant: payload.variant || "combat",
     });
     await OBR.popover.open({
       id: TRANSITION_POPOVER_ID,
       url: `${import.meta.env.BASE_URL}?${qs.toString()}`,
       width: Math.min(760, Math.max(360, Math.round(vw * 0.72))),
-      height: 170,
+      height: 175,
       anchorReference: "POSITION",
       anchorPosition: { left: Math.round(vw / 2), top: Math.round(vh * 0.38) },
       anchorOrigin: { horizontal: "CENTER", vertical: "CENTER" },
@@ -649,7 +654,7 @@ export async function showLocalTransitionOverlay(payload: TransitionPayload): Pr
     });
     window.setTimeout(() => {
       OBR.popover.close(TRANSITION_POPOVER_ID).catch(() => {});
-    }, 2800);
+    }, durationMs + 100);
   } catch {
     // ignore
   }
