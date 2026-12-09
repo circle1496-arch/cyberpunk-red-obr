@@ -9,12 +9,14 @@ import {
   Swords,
   Eye,
   EyeOff,
+  Sun,
 } from "lucide-react";
 import {
   DamageLocation,
   RedCharacter,
   RedSuiteSettings,
   SceneTokenInfo,
+  TokenLightConfig,
 } from "../types/red";
 import { calcMaxHp, getWoundState, ROLE_INFO } from "../utils/redRules";
 import { DamagePopover } from "./DamagePopover";
@@ -24,10 +26,12 @@ interface TokenSyncPanelProps {
   tokens: SceneTokenInfo[];
   characters: RedCharacter[];
   tokenLinks: Record<string, string>;
+  tokenLights: Record<string, TokenLightConfig>;
   settings: RedSuiteSettings;
   onRefreshTokens: () => Promise<void>;
   onLinkToken: (tokenId: string, characterId: string | null) => Promise<void>;
   onToggleTokenBar: (tokenId: string) => Promise<void>;
+  onUpdateTokenLight: (tokenId: string, cfg: TokenLightConfig | null) => Promise<void>;
   onUpdateSettings: (patch: Partial<RedSuiteSettings>) => Promise<void>;
   onFocusToken: (tokenId?: string) => Promise<void>;
   onAddCharacterToCombat: (char: RedCharacter) => Promise<void>;
@@ -45,10 +49,12 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
   tokens,
   characters,
   tokenLinks,
+  tokenLights,
   settings,
   onRefreshTokens,
   onLinkToken,
   onToggleTokenBar,
+  onUpdateTokenLight,
   onUpdateSettings,
   onFocusToken,
   onAddCharacterToCombat,
@@ -173,6 +179,31 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
                 <div className="row" style={{ gap: 3 }}>
                   <button
                     className={`btn btn-icon ${
+                      tokenLights?.[tok.id]?.enabled ? "btn-primary" : "btn-ghost"
+                    }`}
+                    title={
+                      tokenLights?.[tok.id]?.enabled
+                        ? `随身光源已开启 (${tokenLights[tok.id].radiusMeters}m，点击关闭)`
+                        : "开启 12m 随身光源并照亮迷雾"
+                    }
+                    onClick={() =>
+                      onUpdateTokenLight(
+                        tok.id,
+                        tokenLights?.[tok.id]?.enabled
+                          ? null
+                          : {
+                              enabled: true,
+                              radiusMeters: 12,
+                              color: "#00E5FF",
+                              revealFog: true,
+                            }
+                      )
+                    }
+                  >
+                    <Sun size={13} />
+                  </button>
+                  <button
+                    className={`btn btn-icon ${
                       (settings.hiddenBarTokenIds || []).includes(tok.id)
                         ? "btn-ghost"
                         : "btn-cyan"
@@ -238,6 +269,54 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
                   ))}
                 </select>
               </div>
+
+              {/* Token Light Radius & Fog Selector when light is enabled */}
+              {tokenLights?.[tok.id]?.enabled && (
+                <div
+                  className="row-between wrap"
+                  style={{
+                    fontSize: 11,
+                    padding: "5px 7px",
+                    borderRadius: 6,
+                    background: "rgba(0, 229, 255, 0.08)",
+                    border: "1px solid rgba(0, 229, 255, 0.28)",
+                  }}
+                >
+                  <div className="row" style={{ gap: 5 }}>
+                    <Sun size={12} style={{ color: "var(--cyan)" }} />
+                    <span>光源半径:</span>
+                    <select
+                      className="select"
+                      style={{ width: 72, padding: "2px 4px", fontSize: 11 }}
+                      value={tokenLights[tok.id].radiusMeters}
+                      onChange={(e) =>
+                        onUpdateTokenLight(tok.id, {
+                          ...tokenLights[tok.id],
+                          radiusMeters: parseInt(e.target.value, 10) || 12,
+                        })
+                      }
+                    >
+                      <option value={6}>6m</option>
+                      <option value={12}>12m</option>
+                      <option value={20}>20m</option>
+                      <option value={30}>30m</option>
+                    </select>
+                  </div>
+                  <label className="row" style={{ cursor: "pointer", gap: 4 }}>
+                    <input
+                      type="checkbox"
+                      checked={tokenLights[tok.id].revealFog}
+                      onChange={(e) =>
+                        onUpdateTokenLight(tok.id, {
+                          ...tokenLights[tok.id],
+                          revealFog: e.target.checked,
+                        })
+                      }
+                    />
+                    <span>照亮迷雾</span>
+                  </label>
+                </div>
+              )}
 
               {/* Bound Status Preview */}
               {char && (

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Plus,
   Upload,
@@ -13,14 +13,16 @@ import {
   Flame,
   UserPlus,
   FileJson,
+  Dices,
 } from "lucide-react";
 import {
   DamageLocation,
+  DiceRollRecord,
   RedCharacter,
   RedRoleId,
   RedSkill,
-  RedWeapon,
 } from "../types/red";
+import { rollRedCheck, rollRedDamage } from "../utils/redDice";
 import {
   calcCurrentEmp,
   calcDeathSave,
@@ -41,6 +43,7 @@ import { DamagePopover } from "./DamagePopover";
 interface CharacterPanelProps {
   characters: RedCharacter[];
   tokenLinks: Record<string, string>;
+  initialCharId?: string | null;
   onUpsert: (char: RedCharacter) => Promise<void>;
   onDelete: (charId: string) => Promise<void>;
   onImport: (chars: RedCharacter[]) => Promise<void>;
@@ -51,20 +54,32 @@ interface CharacterPanelProps {
     location: DamageLocation,
     ap: boolean
   ) => Promise<any>;
+  onRecordRoll: (record: DiceRollRecord) => Promise<void>;
   onLog: (msg: string) => void;
 }
 
 export const CharacterPanel: React.FC<CharacterPanelProps> = ({
   characters,
   tokenLinks,
+  initialCharId,
   onUpsert,
   onDelete,
   onImport,
   onAddToCombat,
   onApplyDamage,
+  onRecordRoll,
   onLog,
 }) => {
   const [editing, setEditing] = useState<RedCharacter | null>(null);
+  const [didInitChar, setDidInitChar] = useState(false);
+
+  useEffect(() => {
+    if (initialCharId && !didInitChar && characters.length > 0) {
+      const found = characters.find((c) => c.id === initialCharId);
+      if (found) setEditing(found);
+      setDidInitChar(true);
+    }
+  }, [initialCharId, didInitChar, characters]);
   const [filter, setFilter] = useState<"all" | "pc" | "npc">("all");
   const [search, setSearch] = useState("");
   const [showImportModal, setShowImportModal] = useState(false);
@@ -692,6 +707,21 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
                 }}
               />
               <button
+                className="btn btn-primary btn-icon"
+                title={`一键投掷 ${w.name} 伤害 (${w.damage})`}
+                onClick={() =>
+                  onRecordRoll(
+                    rollRedDamage({
+                      label: `${w.name} 伤害`,
+                      diceExpr: w.damage,
+                      rollerName: editing.handle,
+                    })
+                  )
+                }
+              >
+                <Dices size={12} />
+              </button>
+              <button
                 className="btn btn-ghost btn-icon"
                 onClick={() =>
                   setEditing({
@@ -774,13 +804,37 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
                     setEditing({ ...editing, skills: next });
                   }}
                 />
-                <span
-                  className="badge badge-cyan"
-                  style={{ minWidth: 44, justifyContent: "center" }}
-                  title="基础检定值 (属性 + 技能等级)"
+                <button
+                  className="btn btn-cyan btn-sm"
+                  style={{ minWidth: 50, padding: "4px 6px", fontFamily: "var(--font-mono)" }}
+                  title={`点击一键投掷 1d10 + ${base}${
+                    woundState === "seriously_wounded"
+                      ? " (重伤-2)"
+                      : woundState === "mortally_wounded"
+                      ? " (濒死-4)"
+                      : ""
+                  }`}
+                  onClick={() => {
+                    const penalty =
+                      woundState === "mortally_wounded"
+                        ? -4
+                        : woundState === "seriously_wounded"
+                        ? -2
+                        : 0;
+                    onRecordRoll(
+                      rollRedCheck({
+                        label:
+                          penalty === 0
+                            ? `${s.name} 检定`
+                            : `${s.name} 检定 (${penalty === -2 ? "重伤-2" : "濒死-4"})`,
+                        modifier: base + penalty,
+                        rollerName: editing.handle,
+                      })
+                    );
+                  }}
                 >
-                  +{base}
-                </span>
+                  <Dices size={11} /> +{base}
+                </button>
                 <button
                   className="btn btn-ghost btn-icon"
                   onClick={() =>

@@ -4,11 +4,15 @@ import {
   Combatant,
   DamageLocation,
   DamageResult,
+  DiceRollRecord,
   RedCharacter,
   RedSuiteRoomData,
   SceneTokenInfo,
+  TokenLightConfig,
+  TokenStatusId,
 } from "../types/red";
 import {
+  broadcastDiceRoll,
   buildCombatantFromCharacter,
   createDefaultRoomData,
   focusTokenOnMap,
@@ -629,6 +633,57 @@ export function useRedSuite() {
     [commitData]
   );
 
+  const recordDiceRoll = useCallback(
+    async (record: DiceRollRecord) => {
+      await commitData((prev) => ({
+        ...prev,
+        diceLog: [record, ...(prev.diceLog || [])].slice(0, 40),
+      }));
+      await broadcastDiceRoll(record);
+      setLastLog(`${record.rollerName} · ${record.label}: ${record.detail}`);
+    },
+    [commitData]
+  );
+
+  const clearDiceLog = useCallback(async () => {
+    await commitData((prev) => ({ ...prev, diceLog: [] }));
+  }, [commitData]);
+
+  const updateTokenLight = useCallback(
+    async (tokenId: string, config: TokenLightConfig | null) => {
+      await commitData((prev) => {
+        const nextLights = { ...(prev.tokenLights || {}) };
+        if (!config || !config.enabled) {
+          delete nextLights[tokenId];
+        } else {
+          nextLights[tokenId] = config;
+        }
+        return { ...prev, tokenLights: nextLights };
+      });
+    },
+    [commitData]
+  );
+
+  const toggleTokenStatus = useCallback(
+    async (tokenId: string, status: TokenStatusId) => {
+      await commitData((prev) => {
+        const current = prev.tokenStatuses?.[tokenId] || [];
+        const exists = current.includes(status);
+        const nextList = exists
+          ? current.filter((s) => s !== status)
+          : [...current, status];
+        const nextStatuses = { ...(prev.tokenStatuses || {}) };
+        if (nextList.length === 0) {
+          delete nextStatuses[tokenId];
+        } else {
+          nextStatuses[tokenId] = nextList;
+        }
+        return { ...prev, tokenStatuses: nextStatuses };
+      });
+    },
+    [commitData]
+  );
+
   return {
     ready,
     isObr,
@@ -656,6 +711,10 @@ export function useRedSuite() {
     applyDamageToCharacter,
     updateSettings,
     updateMusic,
+    recordDiceRoll,
+    clearDiceLog,
+    updateTokenLight,
+    toggleTokenStatus,
     focusTokenOnMap,
   };
 }

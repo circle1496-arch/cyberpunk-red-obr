@@ -126,10 +126,44 @@ export interface RedSuiteSettings {
   gmOnlyEdit: boolean;
 }
 
+export type TokenStatusId =
+  | "on_fire"
+  | "prone"
+  | "suppressed"
+  | "stunned"
+  | "blinded"
+  | "stealth";
+
+export interface TokenLightConfig {
+  enabled: boolean;
+  radiusMeters: number; // e.g., 12m (6 grid squares in CPR where 1 square = 2m)
+  color: string;
+  revealFog: boolean;
+}
+
+export interface DiceRollRecord {
+  id: string;
+  timestamp: number;
+  rollerName: string;
+  label: string;
+  kind: "check" | "damage";
+  formula: string;
+  rolls: number[];
+  critRoll?: number;
+  critType?: "crit_success" | "crit_fail" | "crit_injury" | null;
+  modifier: number;
+  total: number;
+  isSecret: boolean;
+  detail: string;
+}
+
 export interface RedSuiteRoomData {
   characters: RedCharacter[];
   combat: CombatState;
   tokenLinks: Record<string, string>; // tokenId -> characterId
+  tokenLights: Record<string, TokenLightConfig>; // tokenId -> light config
+  tokenStatuses: Record<string, TokenStatusId[]>; // tokenId -> active status markers
+  diceLog: DiceRollRecord[];
   settings: RedSuiteSettings;
   music: MusicState;
 }

@@ -10,6 +10,7 @@ import {
   Volume2,
   VolumeX,
   PanelTop,
+  Dices,
 } from "lucide-react";
 import { useRedSuite } from "../hooks/useRedSuite";
 import {
@@ -89,6 +90,15 @@ export const QuickDock: React.FC = () => {
         </button>
 
         <span className="dock-sep" />
+
+        <button
+          className="dock-btn"
+          onClick={() => openWorkbenchPanel("dice")}
+          title="赛博朋克红 1d10 检定与 Nd6 伤害掷骰"
+        >
+          <Dices size={13} />
+          <span>骰子</span>
+        </button>
 
         <button
           className="dock-btn"

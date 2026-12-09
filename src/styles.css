@@ -874,9 +874,17 @@ body.hud-mode #root {
   line-height: 1.1;
 }
 
-/* 5-tab bar override */
+/* 5/6-tab bar override */
 .tab-bar-5 {
   grid-template-columns: repeat(5, 1fr);
+}
+.tab-bar-6 {
+  grid-template-columns: repeat(6, 1fr);
+}
+.tab-bar-6 .tab-btn {
+  font-size: 11px;
+  padding: 8px 2px;
+  gap: 3px;
 }
 
 /* Wiki Tables & Formulas */

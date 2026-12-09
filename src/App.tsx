@@ -1,22 +1,35 @@
 import React, { useState } from "react";
-import { Users, Skull, BookOpen, Link2, Music, PanelTop } from "lucide-react";
+import { Users, Skull, BookOpen, Link2, Music, PanelTop, Dices } from "lucide-react";
 import { useRedSuite } from "./hooks/useRedSuite";
 import { CharacterPanel } from "./components/CharacterPanel";
 import { NpcBestiaryPanel } from "./components/NpcBestiaryPanel";
 import { RulesWikiPanel } from "./components/RulesWikiPanel";
+import { DicePanel } from "./components/DicePanel";
 import { TokenSyncPanel } from "./components/TokenSyncPanel";
 import { MusicAndGmPanel } from "./components/MusicAndGmPanel";
 import { openInitiativeHud, PanelTabId } from "./services/obrBridge";
 
-const VALID_TABS: PanelTabId[] = ["characters", "bestiary", "wiki", "tokens", "music"];
+const VALID_TABS: PanelTabId[] = [
+  "characters",
+  "bestiary",
+  "dice",
+  "wiki",
+  "tokens",
+  "music",
+];
 
 function getInitialTab(): PanelTabId {
   const t = new URLSearchParams(window.location.search).get("tab") as PanelTabId | null;
   return t && VALID_TABS.includes(t) ? t : "characters";
 }
 
+function getInitialCharId(): string | null {
+  return new URLSearchParams(window.location.search).get("charId");
+}
+
 export const App: React.FC = () => {
   const [tab, setTab] = useState<PanelTabId>(getInitialTab);
+  const initialCharId = getInitialCharId();
   const suite = useRedSuite();
 
   if (!suite.ready) {
@@ -38,7 +51,7 @@ export const App: React.FC = () => {
           <div className="brand-badge">R</div>
           <div>
             <div className="brand-title">Cyberpunk RED Suite</div>
-            <div className="brand-sub">工作台 · 角色卡 · 图鉴 · 速查 · 联动</div>
+            <div className="brand-sub">角色卡 · 图鉴 · 骰子 · 速查 · 光源血条</div>
           </div>
         </div>
         <div className="row" style={{ gap: 6 }}>
@@ -62,8 +75,8 @@ export const App: React.FC = () => {
         </div>
       </header>
 
-      {/* Navigation Tabs (5 non-duplicate modules; Initiative lives exclusively in Top HUD) */}
-      <nav className="tab-bar tab-bar-5">
+      {/* Navigation Tabs */}
+      <nav className="tab-bar tab-bar-6">
         <button
           className={`tab-btn ${tab === "characters" ? "active" : ""}`}
           onClick={() => setTab("characters")}
@@ -81,6 +94,14 @@ export const App: React.FC = () => {
         </button>
 
         <button
+          className={`tab-btn ${tab === "dice" ? "active" : ""}`}
+          onClick={() => setTab("dice")}
+        >
+          <Dices size={12} />
+          <span>骰子</span>
+        </button>
+
+        <button
           className={`tab-btn ${tab === "wiki" ? "active" : ""}`}
           onClick={() => setTab("wiki")}
         >
@@ -93,7 +114,7 @@ export const App: React.FC = () => {
           onClick={() => setTab("tokens")}
         >
           <Link2 size={12} />
-          <span>血条</span>
+          <span>血条/光</span>
         </button>
 
         <button
@@ -101,7 +122,7 @@ export const App: React.FC = () => {
           onClick={() => setTab("music")}
         >
           <Music size={12} />
-          <span>GM/音乐</span>
+          <span>GM/音</span>
         </button>
       </nav>
 
@@ -111,6 +132,7 @@ export const App: React.FC = () => {
           <CharacterPanel
             characters={suite.data.characters}
             tokenLinks={suite.data.tokenLinks}
+            initialCharId={initialCharId}
             onUpsert={suite.upsertCharacter}
             onDelete={suite.deleteCharacter}
             onImport={suite.importCharacters}
@@ -119,6 +141,7 @@ export const App: React.FC = () => {
               if (suite.isObr) await openInitiativeHud();
             }}
             onApplyDamage={suite.applyDamageToCharacter}
+            onRecordRoll={suite.recordDiceRoll}
             onLog={suite.setLastLog}
           />
         )}
@@ -134,6 +157,16 @@ export const App: React.FC = () => {
           />
         )}
 
+        {tab === "dice" && (
+          <DicePanel
+            diceLog={suite.data.diceLog || []}
+            playerRole={suite.playerRole}
+            rollerName={suite.playerRole === "GM" ? "GM" : "玩家"}
+            onRecordRoll={suite.recordDiceRoll}
+            onClearLog={suite.clearDiceLog}
+          />
+        )}
+
         {tab === "wiki" && <RulesWikiPanel />}
 
         {tab === "tokens" && (
@@ -142,10 +175,12 @@ export const App: React.FC = () => {
             tokens={suite.sceneTokens}
             characters={suite.data.characters}
             tokenLinks={suite.data.tokenLinks}
+            tokenLights={suite.data.tokenLights || {}}
             settings={suite.data.settings}
             onRefreshTokens={suite.refreshTokens}
             onLinkToken={suite.linkTokenToCharacter}
             onToggleTokenBar={suite.toggleTokenBarVisibility}
+            onUpdateTokenLight={suite.updateTokenLight}
             onUpdateSettings={suite.updateSettings}
             onFocusToken={suite.focusTokenOnMap}
             onAddCharacterToCombat={async (char) => {
