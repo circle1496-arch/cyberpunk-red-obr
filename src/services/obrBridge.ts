@@ -481,7 +481,7 @@ export async function openQuickDock(): Promise<void> {
     await OBR.popover.open({
       id: DOCK_POPOVER_ID,
       url: `${import.meta.env.BASE_URL}?mode=dock`,
-      width: 730,
+      width: 840,
       height: 56,
       anchorReference: "POSITION",
       anchorPosition: pos,

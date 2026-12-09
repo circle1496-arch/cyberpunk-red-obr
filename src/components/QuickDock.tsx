@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Eye,
   Film,
@@ -31,16 +31,33 @@ export const QuickDock: React.FC = () => {
   const suite = useRedSuite();
   const [muted, setMuted] = useState(() => getLocalAudioPrefs().muted);
   const [collapsed, setCollapsed] = useState(false);
+  const barRef = useRef<HTMLDivElement>(null);
+  const measuredWidthRef = useRef<number>(840);
 
   const { dragging, dragHandleProps } = usePopoverDrag("dock", () => ({
-    width: collapsed ? 92 : 730,
+    width: measuredWidthRef.current,
     height: 56,
   }));
+
+  useEffect(() => {
+    const el = barRef.current;
+    if (!el) return;
+    const syncWidth = () => {
+      const w = Math.ceil(el.getBoundingClientRect().width) + 14;
+      if (w > 40 && Math.abs(w - measuredWidthRef.current) > 2) {
+        measuredWidthRef.current = w;
+        resizeFloatingPopover("dock", w, 56);
+      }
+    };
+    syncWidth();
+    const ro = new ResizeObserver(syncWidth);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [collapsed, suite.ready, suite.playerRole, suite.data.settings.timeStop]);
 
   const toggleCollapse = async () => {
     const next = !collapsed;
     setCollapsed(next);
-    await resizeFloatingPopover("dock", next ? 92 : 730, 56);
   };
 
   useEffect(() => {
@@ -64,7 +81,7 @@ export const QuickDock: React.FC = () => {
 
   return (
     <div className="dock-root">
-      <div className="dock-bar">
+      <div className="dock-bar" ref={barRef}>
         <button
           className="dock-brand"
           style={{ border: "none", cursor: "pointer" }}

@@ -964,7 +964,7 @@ body.hud-mode #root {
   align-items: center;
   gap: 4px;
   height: 30px;
-  padding: 0 8px;
+  padding: 0 7px;
   border-radius: 7px;
   border: 1px solid transparent;
   background: rgba(255, 255, 255, 0.05);
