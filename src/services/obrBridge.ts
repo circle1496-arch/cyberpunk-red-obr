@@ -1,7 +1,17 @@
-import OBR, { buildShape, buildText, isImage, Item } from "@owlbear-rodeo/sdk";
+import OBR, {
+  buildCurve,
+  buildPath,
+  buildShape,
+  buildText,
+  isImage,
+  Item,
+  PathCommand,
+  Vector2,
+} from "@owlbear-rodeo/sdk";
 import {
   Combatant,
   DiceRollRecord,
+  LightMode,
   RedCharacter,
   RedSuiteRoomData,
   SceneTokenInfo,
@@ -9,20 +19,31 @@ import {
 import { createStarterCharacters } from "../data/presets";
 import { calcMaxHp, getWoundState } from "../utils/redRules";
 import { TOKEN_STATUS_META } from "../utils/redDice";
+import {
+  computeVisibilityPathCommands,
+  extractBlockingSegments,
+  getCurveWorldSegments,
+  pointToSegmentDistance,
+  WallMetadata,
+} from "../utils/visibility2d";
 
 export const PLUGIN_ID = "com.redsuite.obr";
 export const ROOM_META_KEY = `${PLUGIN_ID}/room-data`;
 export const OVERLAY_META_KEY = `${PLUGIN_ID}/token-overlay`;
 export const OVERLAY_PART_KEY = `${PLUGIN_ID}/token-overlay-part`;
 export const FIXED_LIGHT_META_KEY = `${PLUGIN_ID}/fixed-light`;
+export const FIXED_LIGHT_PART_KEY = `${PLUGIN_ID}/fixed-light-part`;
+export const WALL_META_KEY = `${PLUGIN_ID}/wall`;
 export const TEMPLATE_META_KEY = `${PLUGIN_ID}/tactical-template`;
 export const CONTEXT_MENU_ID = `${PLUGIN_ID}/toggle-combat`;
 export const CONTEXT_MENU_DAMAGE_ID = `${PLUGIN_ID}/quick-damage-menu`;
 export const CONTEXT_MENU_STATUS_ID = `${PLUGIN_ID}/quick-status-menu`;
 export const CONTEXT_MENU_LIGHT_ID = `${PLUGIN_ID}/toggle-light-menu`;
 export const CONTEXT_MENU_SHEET_ID = `${PLUGIN_ID}/open-sheet-menu`;
+export const CONTEXT_MENU_DOOR_ID = `${PLUGIN_ID}/toggle-door-menu`;
 export const HUD_POPOVER_ID = `${PLUGIN_ID}/initiative-hud`;
 export const DOCK_POPOVER_ID = `${PLUGIN_ID}/quick-dock`;
+export const SEARCH_POPOVER_ID = `${PLUGIN_ID}/quick-search`;
 export const PANEL_POPOVER_ID = `${PLUGIN_ID}/workbench-panel`;
 export const QUICK_POPOVER_ID = `${PLUGIN_ID}/quick-token-popover`;
 export const TRANSITION_POPOVER_ID = `${PLUGIN_ID}/transition-overlay`;
@@ -52,6 +73,7 @@ export function createDefaultRoomData(): RedSuiteRoomData {
     },
     tokenLinks: {},
     tokenLights: {},
+    tokenAuras: {},
     tokenStatuses: {},
     diceLog: [],
     settings: {
@@ -60,6 +82,9 @@ export function createDefaultRoomData(): RedSuiteRoomData {
       hiddenBarTokenIds: [],
       autoCenterCamera: true,
       gmOnlyEdit: false,
+      timeStop: false,
+      playersCanToggleDoors: true,
+      hideNpcExactHp: false,
     },
     music: {
       currentTrackId: null,
@@ -139,6 +164,8 @@ function mergeRoomData(saved: Partial<RedSuiteRoomData>): RedSuiteRoomData {
       saved.tokenLinks && typeof saved.tokenLinks === "object" ? saved.tokenLinks : {},
     tokenLights:
       saved.tokenLights && typeof saved.tokenLights === "object" ? saved.tokenLights : {},
+    tokenAuras:
+      saved.tokenAuras && typeof saved.tokenAuras === "object" ? saved.tokenAuras : {},
     tokenStatuses:
       saved.tokenStatuses && typeof saved.tokenStatuses === "object"
         ? saved.tokenStatuses
@@ -323,7 +350,7 @@ export async function openQuickDock(): Promise<void> {
     await OBR.popover.open({
       id: DOCK_POPOVER_ID,
       url: `${import.meta.env.BASE_URL}?mode=dock`,
-      width: 630,
+      width: 690,
       height: 58,
       anchorReference: "POSITION",
       anchorPosition: { left: 16, top: Math.max(80, vh - 74) },
@@ -345,6 +372,185 @@ export async function closeQuickDock(): Promise<void> {
   } catch {
     // ignore
   }
+}
+
+/**
+ * Open or close Top-Right Quick Search Floating Bar (Full Suite style)
+ */
+export async function openQuickSearch(): Promise<void> {
+  if (!OBR.isAvailable) return;
+  try {
+    const vw = await OBR.viewport.getWidth();
+    await OBR.popover.open({
+      id: SEARCH_POPOVER_ID,
+      url: `${import.meta.env.BASE_URL}?mode=search`,
+      width: 300,
+      height: 46,
+      anchorReference: "POSITION",
+      anchorPosition: { left: Math.max(320, vw - 66), top: 10 },
+      anchorOrigin: { horizontal: "RIGHT", vertical: "TOP" },
+      transformOrigin: { horizontal: "RIGHT", vertical: "TOP" },
+      hidePaper: true,
+      disableClickAway: true,
+      marginThreshold: 0,
+    });
+  } catch (err) {
+    console.warn("[RED Suite] Failed to open Quick Search:", err);
+  }
+}
+
+export async function closeQuickSearch(): Promise<void> {
+  if (!OBR.isAvailable) return;
+  try {
+    await OBR.popover.close(SEARCH_POPOVER_ID);
+  } catch {
+    // ignore
+  }
+}
+
+export async function resizeQuickSearch(height: number): Promise<void> {
+  if (!OBR.isAvailable) return;
+  try {
+    await OBR.popover.setHeight(SEARCH_POPOVER_ID, height);
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Wall & Door Creation / Toggle / Clear
+ */
+export async function addWallOrDoorSegment(
+  start: Vector2,
+  end: Vector2,
+  type: "wall" | "door"
+): Promise<void> {
+  if (!OBR.isAvailable) return;
+  const ready = await OBR.scene.isReady();
+  if (!ready) return;
+  if (Math.hypot(end.x - start.x, end.y - start.y) < 8) return;
+
+  const isWall = type === "wall";
+  const curve = buildCurve()
+    .points([
+      { x: 0, y: 0 },
+      { x: end.x - start.x, y: end.y - start.y },
+    ])
+    .position(start)
+    .fillOpacity(0)
+    .strokeColor(isWall ? "#FF2A3C" : "#FFB020")
+    .strokeOpacity(0.95)
+    .strokeWidth(isWall ? 6 : 8)
+    .strokeDash(isWall ? [] : [12, 4])
+    .tension(0)
+    .closed(false)
+    .layer("DRAWING")
+    .locked(isWall)
+    .metadata({
+      [WALL_META_KEY]: { type, open: false } as WallMetadata,
+    })
+    .build();
+
+  await OBR.scene.items.addItems([curve]);
+  const latest = await loadRoomData();
+  await syncTokenOverlaysOnScene(latest);
+  await notifyUser(isWall ? "已绘制阻光墙体" : "已放置可交互门（默认关闭）", "SUCCESS");
+}
+
+export async function toggleDoorItem(doorId: string): Promise<void> {
+  if (!OBR.isAvailable) return;
+  const ready = await OBR.scene.isReady();
+  if (!ready) return;
+
+  let nextOpenState = false;
+  await OBR.scene.items.updateItems([doorId], (items) => {
+    for (const item of items) {
+      const meta = item.metadata?.[WALL_META_KEY] as WallMetadata | undefined;
+      if (!meta || meta.type !== "door") continue;
+      nextOpenState = !meta.open;
+      item.metadata[WALL_META_KEY] = { type: "door", open: nextOpenState };
+      const cItem = item as any;
+      if (cItem.style) {
+        cItem.style.strokeColor = nextOpenState ? "#2EE59D" : "#FFB020";
+        cItem.style.strokeDash = nextOpenState ? [6, 10] : [12, 4];
+        cItem.style.strokeOpacity = nextOpenState ? 0.55 : 0.95;
+      }
+    }
+  });
+
+  const latest = await loadRoomData();
+  await syncTokenOverlaysOnScene(latest);
+  await notifyUser(nextOpenState ? "🚪 门已打开（光线透入）" : "🚪 门已关闭（阻挡光线）", "INFO");
+}
+
+export async function toggleNearestDoorAt(point: Vector2): Promise<boolean> {
+  if (!OBR.isAvailable) return false;
+  const ready = await OBR.scene.isReady();
+  if (!ready) return false;
+
+  const items = await OBR.scene.items.getItems(
+    (i) => (i.metadata?.[WALL_META_KEY] as WallMetadata | undefined)?.type === "door"
+  );
+  let bestId: string | null = null;
+  let bestDist = 36;
+
+  for (const door of items) {
+    const segs = getCurveWorldSegments(door);
+    for (const seg of segs) {
+      const d = pointToSegmentDistance(point, seg.a, seg.b);
+      if (d < bestDist) {
+        bestDist = d;
+        bestId = door.id;
+      }
+    }
+  }
+
+  if (bestId) {
+    await toggleDoorItem(bestId);
+    return true;
+  }
+  return false;
+}
+
+export async function clearAllWallsAndDoors(): Promise<void> {
+  if (!OBR.isAvailable) return;
+  const ready = await OBR.scene.isReady();
+  if (!ready) return;
+
+  const items = await OBR.scene.items.getItems((i) => Boolean(i.metadata?.[WALL_META_KEY]));
+  if (items.length > 0) {
+    await OBR.scene.items.deleteItems(items.map((i) => i.id));
+    const latest = await loadRoomData();
+    await syncTokenOverlaysOnScene(latest);
+    await notifyUser("已清除所有墙体与门", "INFO");
+  }
+}
+
+/**
+ * Time Stop: lock/unlock all CHARACTER image tokens on the scene
+ */
+export async function applyTimeStopOnScene(active: boolean): Promise<void> {
+  if (!OBR.isAvailable) return;
+  const ready = await OBR.scene.isReady();
+  if (!ready) return;
+
+  const tokens = await OBR.scene.items.getItems(
+    (i) => isImage(i) && i.layer === "CHARACTER"
+  );
+  if (tokens.length > 0) {
+    await OBR.scene.items.updateItems(
+      tokens.map((t) => t.id),
+      (items) => {
+        for (const item of items) {
+          item.locked = active;
+        }
+      }
+    );
+  }
+  await notifyUser(
+    active ? "⏸ GM 已开启时停：已锁定所有角色 Token" : "▶ 时停已解除：角色 Token 恢复移动",
+    active ? "WARNING" : "SUCCESS"
+  );
 }
 
 /**
@@ -432,75 +638,52 @@ export async function broadcastDiceRoll(record: DiceRollRecord): Promise<void> {
 }
 
 /**
- * Place a fixed Cyberpunk light on the map (streetlamp / neon / flare)
+ * Place a fixed Cyberpunk light on the map (streetlamp / neon / flare),
+ * automatically raycasted against all walls & closed doors.
  */
 export async function placeFixedLightOnMap(
   position: { x: number; y: number },
-  preset: "streetlamp" | "neon" | "flare"
+  preset: "streetlamp" | "neon" | "flare" | "soft"
 ): Promise<void> {
   if (!OBR.isAvailable) return;
   const ready = await OBR.scene.isReady();
   if (!ready) return;
 
-  const dpi = await OBR.scene.grid.getDpi();
-  const cfg =
+  const cfg: { radiusMeters: number; color: string; label: string; mode: LightMode } =
     preset === "streetlamp"
-      ? { radiusMeters: 14, color: "#FFE8A3", label: "路灯" }
+      ? { radiusMeters: 14, color: "#FFE8A3", label: "路灯 (正常光)", mode: "normal" }
       : preset === "neon"
-      ? { radiusMeters: 10, color: "#00E5FF", label: "霓虹灯" }
-      : { radiusMeters: 20, color: "#FF2A3C", label: "照明弹" };
+      ? { radiusMeters: 10, color: "#00E5FF", label: "霓虹灯 (柔光)", mode: "soft" }
+      : preset === "soft"
+      ? { radiusMeters: 12, color: "#93C5FD", label: "环境柔光", mode: "soft" }
+      : { radiusMeters: 20, color: "#FF2A3C", label: "照明弹 (正常光)", mode: "normal" };
 
-  const radiusPx = Math.round((cfg.radiusMeters / 2) * dpi);
   const groupId = `fl_${Date.now().toString(36)}`;
-
-  const aura = buildShape()
-    .shapeType("CIRCLE")
-    .width(radiusPx * 2)
-    .height(radiusPx * 2)
-    .fillColor(cfg.color)
-    .fillOpacity(0.16)
-    .strokeColor(cfg.color)
-    .strokeOpacity(0.6)
-    .strokeWidth(2)
-    .strokeDash([8, 6])
-    .position(position)
-    .layer("DRAWING")
-    .metadata({ [FIXED_LIGHT_META_KEY]: groupId })
-    .build();
 
   const core = buildShape()
     .shapeType("CIRCLE")
-    .width(18)
-    .height(18)
+    .width(20)
+    .height(20)
     .fillColor(cfg.color)
     .fillOpacity(0.95)
     .strokeColor("#0A0C12")
-    .strokeWidth(2)
+    .strokeWidth(2.5)
     .position(position)
     .layer("DRAWING")
-    .attachedTo(aura.id)
-    .locked(true)
-    .disableHit(true)
-    .metadata({ [FIXED_LIGHT_META_KEY]: groupId })
+    .metadata({
+      [FIXED_LIGHT_META_KEY]: {
+        groupId,
+        radiusMeters: cfg.radiusMeters,
+        color: cfg.color,
+        mode: cfg.mode,
+      },
+      [FIXED_LIGHT_PART_KEY]: "core",
+    })
     .build();
 
-  const fogCut = buildShape()
-    .shapeType("CIRCLE")
-    .width(radiusPx * 2)
-    .height(radiusPx * 2)
-    .fillColor("#000000")
-    .fillOpacity(1)
-    .strokeOpacity(0)
-    .position(position)
-    .layer("FOG")
-    .visible(false) // visible:false on FOG layer acts as a vision cutout when scene fog is filled
-    .attachedTo(aura.id)
-    .locked(true)
-    .disableHit(true)
-    .metadata({ [FIXED_LIGHT_META_KEY]: groupId })
-    .build();
-
-  await OBR.scene.items.addItems([aura, core, fogCut]);
+  await OBR.scene.items.addItems([core]);
+  const latest = await loadRoomData();
+  await syncTokenOverlaysOnScene(latest);
   await notifyUser(`已放置固定光源：${cfg.label} (${cfg.radiusMeters}m)`, "SUCCESS");
 }
 
@@ -708,12 +891,38 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
 
     const showBar = data.settings.showTokenHealthBar;
     const showText = data.settings.showTokenOverlay;
+    const hideNpcExactHp = Boolean(data.settings.hideNpcExactHp);
     const hiddenSet = new Set(data.settings.hiddenBarTokenIds || []);
 
+    // Extract all active blocking wall/closed-door segments once
+    const blockingSegments = extractBlockingSegments(allItems, WALL_META_KEY);
+
     const tokenMap = new Map<string, Item>();
+    const fixedLightCores: Array<{
+      item: Item;
+      groupId: string;
+      radiusMeters: number;
+      color: string;
+      mode: LightMode;
+    }> = [];
+
     for (const item of allItems) {
       if (isImage(item)) {
         tokenMap.set(item.id, item);
+      }
+      if (item.metadata?.[FIXED_LIGHT_PART_KEY] === "core") {
+        const meta = item.metadata?.[FIXED_LIGHT_META_KEY] as
+          | { groupId: string; radiusMeters: number; color: string; mode?: LightMode }
+          | undefined;
+        if (meta && meta.groupId) {
+          fixedLightCores.push({
+            item,
+            groupId: meta.groupId,
+            radiusMeters: meta.radiusMeters || 12,
+            color: meta.color || "#FFE8A3",
+            mode: meta.mode || "normal",
+          });
+        }
       }
     }
 
@@ -725,6 +934,7 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
         headSp: number;
         bodySp: number;
         visible: boolean;
+        isNpc: boolean;
       }
     >();
 
@@ -742,6 +952,7 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
             headSp: char.armor.headSp,
             bodySp: char.armor.bodySp,
             visible: token.visible,
+            isNpc: Boolean(char.isNpc),
           });
         }
       }
@@ -760,6 +971,7 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
             headSp: c.headSp,
             bodySp: c.bodySp,
             visible: !c.hidden && (tokenMap.get(c.tokenId)?.visible ?? true),
+            isNpc: Boolean(c.isNpc),
           });
         }
       }
@@ -767,7 +979,13 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
 
     const activeLights = new Map<
       string,
-      { radiusMeters: number; color: string; revealFog: boolean; visible: boolean }
+      {
+        radiusMeters: number;
+        color: string;
+        mode: LightMode;
+        revealFog: boolean;
+        visible: boolean;
+      }
     >();
     for (const [tid, cfg] of Object.entries(data.tokenLights || {})) {
       const tok = tokenMap.get(tid);
@@ -775,7 +993,24 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
         activeLights.set(tid, {
           radiusMeters: cfg.radiusMeters || 12,
           color: cfg.color || "#00E5FF",
+          mode: cfg.mode || "normal",
           revealFog: Boolean(cfg.revealFog),
+          visible: tok.visible,
+        });
+      }
+    }
+
+    const activeAuras = new Map<
+      string,
+      { radiusMeters: number; color: string; label?: string; visible: boolean }
+    >();
+    for (const [tid, cfg] of Object.entries(data.tokenAuras || {})) {
+      const tok = tokenMap.get(tid);
+      if (tok && cfg?.enabled) {
+        activeAuras.set(tid, {
+          radiusMeters: cfg.radiusMeters || 6,
+          color: cfg.color || "#2EE59D",
+          label: cfg.label,
           visible: tok.visible,
         });
       }
@@ -792,7 +1027,9 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
       }
     }
 
-    // Map existing overlays by `${tokenId}:${part}`
+    const fixedCoreIds = new Set(fixedLightCores.map((f) => f.item.id));
+
+    // Map existing overlays by `${ownerId}:${part}`
     const existingByKey = new Map<string, Item>();
     const toDelete: string[] = [];
 
@@ -804,8 +1041,11 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
           ((part === "label" && showText) ||
             ((part === "bar-bg" || part === "bar-fill") && showBar))) ||
         (activeLights.has(tid) &&
-          (part === "light-aura" ||
-            (part === "light-fog" && activeLights.get(tid)!.revealFog))) ||
+          ((part === "light-aura-path" ||
+            (part === "light-fog-path" && activeLights.get(tid)!.revealFog)))) ||
+        (fixedCoreIds.has(tid) &&
+          (part === "fixed-light-aura" || part === "fixed-light-fog")) ||
+        (activeAuras.has(tid) && part === "tactical-aura") ||
         (activeStatuses.has(tid) && part === "status-label");
       const key = `${tid}:${part}`;
 
@@ -830,6 +1070,19 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
     const shapeUpdates = new Map<
       string,
       { width?: number; height?: number; fillColor?: string; strokeColor?: string; visible: boolean }
+    >();
+    const pathUpdates = new Map<
+      string,
+      {
+        commands: PathCommand[];
+        position: Vector2;
+        fillColor?: string;
+        fillOpacity?: number;
+        strokeColor?: string;
+        strokeOpacity?: number;
+        strokeDash?: number[];
+        visible: boolean;
+      }
     >();
     const textUpdates = new Map<
       string,
@@ -939,7 +1192,16 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
             : wound === "seriously_wounded"
             ? " [重伤-2]"
             : "";
-        const labelText = `HP ${status.hp}/${status.maxHp}${woundTag} · 头${status.headSp} 躯${status.bodySp}`;
+        const labelText =
+          hideNpcExactHp && status.isNpc
+            ? `${
+                wound === "mortally_wounded"
+                  ? "濒死"
+                  : wound === "seriously_wounded"
+                  ? "重伤-2"
+                  : "健康"
+              } · 头${status.headSp} 躯${status.bodySp}`
+            : `HP ${status.hp}/${status.maxHp}${woundTag} · 头${status.headSp} 躯${status.bodySp}`;
         const labelY = showBar
           ? barY + barHeight + Math.round(dpi * 0.11)
           : token.position.y + Math.round(dpi * 0.56);
@@ -976,61 +1238,73 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
       }
     }
 
-    // --- Part 4: Token Personal Lights (Aura + Fog Cutout) ---
+    // --- Part 4: Token Personal Lights (2D Raycasted Normal / Soft + Fog Cutout) ---
     for (const [tokenId, light] of activeLights.entries()) {
       const token = tokenMap.get(tokenId);
       if (!token) continue;
       const radiusPx = Math.round((light.radiusMeters / 2) * dpi);
-      const diam = Math.max(dpi, radiusPx * 2);
+      const commands = computeVisibilityPathCommands(
+        token.position,
+        radiusPx,
+        blockingSegments
+      );
+      if (commands.length < 3) continue;
 
-      const auraKey = `${tokenId}:light-aura`;
+      const isSoft = light.mode === "soft";
+      const fillOpacity = isSoft ? 0.11 : 0.24;
+      const strokeOpacity = isSoft ? 0.35 : 0.68;
+      const strokeDash = isSoft ? [10, 8] : [];
+
+      const auraKey = `${tokenId}:light-aura-path`;
       const existingAura = existingByKey.get(auraKey);
       if (existingAura) {
         toUpdateIds.push(existingAura.id);
-        shapeUpdates.set(existingAura.id, {
-          width: diam,
-          height: diam,
+        pathUpdates.set(existingAura.id, {
+          commands,
+          position: token.position,
           fillColor: light.color,
+          fillOpacity,
           strokeColor: light.color,
+          strokeOpacity,
+          strokeDash,
           visible: light.visible,
         });
       } else {
-        const aura = buildShape()
-          .shapeType("CIRCLE")
-          .width(diam)
-          .height(diam)
+        const auraPath = buildPath()
+          .commands(commands)
           .fillColor(light.color)
-          .fillOpacity(0.14)
+          .fillOpacity(fillOpacity)
           .strokeColor(light.color)
-          .strokeOpacity(0.55)
-          .strokeWidth(2)
-          .strokeDash([8, 6])
+          .strokeOpacity(strokeOpacity)
+          .strokeWidth(isSoft ? 1.5 : 2.5)
+          .strokeDash(strokeDash)
           .position(token.position)
           .attachedTo(tokenId)
           .layer("DRAWING")
           .locked(true)
           .disableHit(true)
           .visible(light.visible)
-          .metadata({ [OVERLAY_META_KEY]: tokenId, [OVERLAY_PART_KEY]: "light-aura" })
+          .metadata({
+            [OVERLAY_META_KEY]: tokenId,
+            [OVERLAY_PART_KEY]: "light-aura-path",
+          })
           .build();
-        toAdd.push(aura);
+        toAdd.push(auraPath);
       }
 
       if (light.revealFog) {
-        const fogKey = `${tokenId}:light-fog`;
+        const fogKey = `${tokenId}:light-fog-path`;
         const existingFog = existingByKey.get(fogKey);
         if (existingFog) {
           toUpdateIds.push(existingFog.id);
-          shapeUpdates.set(existingFog.id, {
-            width: diam,
-            height: diam,
+          pathUpdates.set(existingFog.id, {
+            commands,
+            position: token.position,
             visible: false,
           });
         } else {
-          const fogCut = buildShape()
-            .shapeType("CIRCLE")
-            .width(diam)
-            .height(diam)
+          const fogPath = buildPath()
+            .commands(commands)
             .fillColor("#000000")
             .fillOpacity(1)
             .strokeOpacity(0)
@@ -1040,10 +1314,140 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
             .visible(false)
             .locked(true)
             .disableHit(true)
-            .metadata({ [OVERLAY_META_KEY]: tokenId, [OVERLAY_PART_KEY]: "light-fog" })
+            .metadata({
+              [OVERLAY_META_KEY]: tokenId,
+              [OVERLAY_PART_KEY]: "light-fog-path",
+            })
             .build();
-          toAdd.push(fogCut);
+          toAdd.push(fogPath);
         }
+      }
+    }
+
+    // --- Part 4B: Fixed Map Lights (2D Raycasted against Walls & Closed Doors) ---
+    for (const fl of fixedLightCores) {
+      const radiusPx = Math.round((fl.radiusMeters / 2) * dpi);
+      const commands = computeVisibilityPathCommands(
+        fl.item.position,
+        radiusPx,
+        blockingSegments
+      );
+      if (commands.length < 3) continue;
+
+      const isSoft = fl.mode === "soft";
+      const fillOpacity = isSoft ? 0.11 : 0.24;
+      const strokeOpacity = isSoft ? 0.35 : 0.65;
+      const strokeDash = isSoft ? [10, 8] : [];
+
+      const auraKey = `${fl.item.id}:fixed-light-aura`;
+      const existingAura = existingByKey.get(auraKey);
+      if (existingAura) {
+        toUpdateIds.push(existingAura.id);
+        pathUpdates.set(existingAura.id, {
+          commands,
+          position: fl.item.position,
+          fillColor: fl.color,
+          fillOpacity,
+          strokeColor: fl.color,
+          strokeOpacity,
+          strokeDash,
+          visible: fl.item.visible,
+        });
+      } else {
+        const auraPath = buildPath()
+          .commands(commands)
+          .fillColor(fl.color)
+          .fillOpacity(fillOpacity)
+          .strokeColor(fl.color)
+          .strokeOpacity(strokeOpacity)
+          .strokeWidth(isSoft ? 1.5 : 2)
+          .strokeDash(strokeDash)
+          .position(fl.item.position)
+          .attachedTo(fl.item.id)
+          .layer("DRAWING")
+          .locked(true)
+          .disableHit(true)
+          .visible(fl.item.visible)
+          .metadata({
+            [OVERLAY_META_KEY]: fl.item.id,
+            [OVERLAY_PART_KEY]: "fixed-light-aura",
+            [FIXED_LIGHT_META_KEY]: fl.groupId,
+          })
+          .build();
+        toAdd.push(auraPath);
+      }
+
+      const fogKey = `${fl.item.id}:fixed-light-fog`;
+      const existingFog = existingByKey.get(fogKey);
+      if (existingFog) {
+        toUpdateIds.push(existingFog.id);
+        pathUpdates.set(existingFog.id, {
+          commands,
+          position: fl.item.position,
+          visible: false,
+        });
+      } else {
+        const fogPath = buildPath()
+          .commands(commands)
+          .fillColor("#000000")
+          .fillOpacity(1)
+          .strokeOpacity(0)
+          .position(fl.item.position)
+          .attachedTo(fl.item.id)
+          .layer("FOG")
+          .visible(false)
+          .locked(true)
+          .disableHit(true)
+          .metadata({
+            [OVERLAY_META_KEY]: fl.item.id,
+            [OVERLAY_PART_KEY]: "fixed-light-fog",
+            [FIXED_LIGHT_META_KEY]: fl.groupId,
+          })
+          .build();
+        toAdd.push(fogPath);
+      }
+    }
+
+    // --- Part 4C: Token Tactical Auras (NET 6m/20m range rings etc.) ---
+    for (const [tokenId, aura] of activeAuras.entries()) {
+      const token = tokenMap.get(tokenId);
+      if (!token) continue;
+      const radiusPx = Math.round((aura.radiusMeters / 2) * dpi);
+      const diam = Math.max(dpi, radiusPx * 2);
+      const key = `${tokenId}:tactical-aura`;
+      const existing = existingByKey.get(key);
+      if (existing) {
+        toUpdateIds.push(existing.id);
+        shapeUpdates.set(existing.id, {
+          width: diam,
+          height: diam,
+          fillColor: aura.color,
+          strokeColor: aura.color,
+          visible: aura.visible,
+        });
+      } else {
+        const ring = buildShape()
+          .shapeType("CIRCLE")
+          .width(diam)
+          .height(diam)
+          .fillColor(aura.color)
+          .fillOpacity(0.06)
+          .strokeColor(aura.color)
+          .strokeOpacity(0.8)
+          .strokeWidth(2.5)
+          .strokeDash([12, 6])
+          .position(token.position)
+          .attachedTo(tokenId)
+          .layer("DRAWING")
+          .locked(true)
+          .disableHit(true)
+          .visible(aura.visible)
+          .metadata({
+            [OVERLAY_META_KEY]: tokenId,
+            [OVERLAY_PART_KEY]: "tactical-aura",
+          })
+          .build();
+        toAdd.push(ring);
       }
     }
 
@@ -1099,6 +1503,22 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
               if (sUp.strokeColor) shapeItem.style.strokeColor = sUp.strokeColor;
             }
             item.visible = sUp.visible;
+          }
+
+          const pUp = pathUpdates.get(item.id);
+          if (pUp) {
+            const pItem = item as any;
+            pItem.commands = pUp.commands;
+            pItem.position = pUp.position;
+            if (pItem.style) {
+              if (pUp.fillColor) pItem.style.fillColor = pUp.fillColor;
+              if (typeof pUp.fillOpacity === "number") pItem.style.fillOpacity = pUp.fillOpacity;
+              if (pUp.strokeColor) pItem.style.strokeColor = pUp.strokeColor;
+              if (typeof pUp.strokeOpacity === "number")
+                pItem.style.strokeOpacity = pUp.strokeOpacity;
+              if (pUp.strokeDash) pItem.style.strokeDash = pUp.strokeDash;
+            }
+            item.visible = pUp.visible;
           }
 
           const tUp = textUpdates.get(item.id);

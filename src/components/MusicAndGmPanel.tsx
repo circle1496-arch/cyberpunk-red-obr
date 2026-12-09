@@ -18,9 +18,11 @@ import {
   broadcastTransition,
   closeInitiativeHud,
   closeQuickDock,
+  closeQuickSearch,
   getLocalAudioPrefs,
   openInitiativeHud,
   openQuickDock,
+  openQuickSearch,
   setLocalAudioPrefs,
 } from "../services/obrBridge";
 import { uid } from "../utils/redRules";
@@ -101,6 +103,18 @@ export const MusicAndGmPanel: React.FC<MusicAndGmPanelProps> = ({
           </button>
           <button className="btn btn-sm" onClick={closeQuickDock}>
             关闭快捷栏
+          </button>
+          <button
+            className="btn btn-cyan btn-sm"
+            onClick={async () => {
+              await openQuickSearch();
+              onLog("已打开右上角快速搜索浮窗");
+            }}
+          >
+            打开搜索浮窗
+          </button>
+          <button className="btn btn-sm" onClick={closeQuickSearch}>
+            关闭搜索浮窗
           </button>
         </div>
       </div>

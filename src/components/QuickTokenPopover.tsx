@@ -149,20 +149,31 @@ export const QuickTokenPopover: React.FC<QuickTokenPopoverProps> = ({
       >
         <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
           <Sun size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />
-          随身光源 ({light?.enabled ? `${light.radiusMeters}m` : "已关闭"})
+          光源 (
+          {light?.enabled
+            ? `${light.mode === "soft" ? "柔光" : "正常光"} ${light.radiusMeters}m`
+            : "关"}
+          )
         </span>
         <button
           className={`btn btn-sm ${light?.enabled ? "btn-cyan" : ""}`}
-          onClick={() =>
-            suite.updateTokenLight(
-              tokenId,
-              light?.enabled
-                ? null
-                : { enabled: true, radiusMeters: 12, color: "#00E5FF", revealFog: true }
-            )
-          }
+          onClick={() => {
+            if (!light?.enabled) {
+              suite.updateTokenLight(tokenId, {
+                enabled: true,
+                mode: "normal",
+                radiusMeters: 12,
+                color: "#00E5FF",
+                revealFog: true,
+              });
+            } else if (light.mode === "normal") {
+              suite.updateTokenLight(tokenId, { ...light, mode: "soft" });
+            } else {
+              suite.updateTokenLight(tokenId, null);
+            }
+          }}
         >
-          {light?.enabled ? "关闭光源" : "开启 12m"}
+          {!light?.enabled ? "开正常光" : light.mode === "normal" ? "切柔光" : "关闭"}
         </button>
       </div>
     </div>

@@ -176,11 +176,13 @@ export const App: React.FC = () => {
             characters={suite.data.characters}
             tokenLinks={suite.data.tokenLinks}
             tokenLights={suite.data.tokenLights || {}}
+            tokenAuras={suite.data.tokenAuras || {}}
             settings={suite.data.settings}
             onRefreshTokens={suite.refreshTokens}
             onLinkToken={suite.linkTokenToCharacter}
             onToggleTokenBar={suite.toggleTokenBarVisibility}
             onUpdateTokenLight={suite.updateTokenLight}
+            onUpdateTokenAura={suite.updateTokenAura}
             onUpdateSettings={suite.updateSettings}
             onFocusToken={suite.focusTokenOnMap}
             onAddCharacterToCombat={async (char) => {

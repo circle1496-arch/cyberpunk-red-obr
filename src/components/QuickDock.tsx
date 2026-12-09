@@ -11,6 +11,7 @@ import {
   VolumeX,
   PanelTop,
   Dices,
+  PauseCircle,
 } from "lucide-react";
 import { useRedSuite } from "../hooks/useRedSuite";
 import {
@@ -54,6 +55,19 @@ export const QuickDock: React.FC = () => {
 
         {isGm && (
           <>
+            <button
+              className={`dock-btn ${suite.data.settings.timeStop ? "dock-btn-timestop" : ""}`}
+              onClick={suite.toggleTimeStop}
+              title={
+                suite.data.settings.timeStop
+                  ? "时停生效中：点击解除角色 Token 锁定"
+                  : "开启时停：锁定地图上所有角色 Token"
+              }
+            >
+              <PauseCircle size={13} />
+              <span>{suite.data.settings.timeStop ? "时停中" : "时停"}</span>
+            </button>
+
             <button
               className="dock-btn"
               onClick={broadcastSyncViewport}

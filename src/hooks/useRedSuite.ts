@@ -8,10 +8,12 @@ import {
   RedCharacter,
   RedSuiteRoomData,
   SceneTokenInfo,
+  TokenAuraConfig,
   TokenLightConfig,
   TokenStatusId,
 } from "../types/red";
 import {
+  applyTimeStopOnScene,
   broadcastDiceRoll,
   buildCombatantFromCharacter,
   createDefaultRoomData,
@@ -664,6 +666,31 @@ export function useRedSuite() {
     [commitData]
   );
 
+  const updateTokenAura = useCallback(
+    async (tokenId: string, config: TokenAuraConfig | null) => {
+      await commitData((prev) => {
+        const nextAuras = { ...(prev.tokenAuras || {}) };
+        if (!config || !config.enabled) {
+          delete nextAuras[tokenId];
+        } else {
+          nextAuras[tokenId] = config;
+        }
+        return { ...prev, tokenAuras: nextAuras };
+      });
+    },
+    [commitData]
+  );
+
+  const toggleTimeStop = useCallback(async () => {
+    const nextActive = !dataRef.current.settings.timeStop;
+    await commitData((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, timeStop: nextActive },
+    }));
+    await applyTimeStopOnScene(nextActive);
+    setLastLog(nextActive ? "已开启时停（锁定角色 Token）" : "已解除时停");
+  }, [commitData]);
+
   const toggleTokenStatus = useCallback(
     async (tokenId: string, status: TokenStatusId) => {
       await commitData((prev) => {
@@ -714,7 +741,9 @@ export function useRedSuite() {
     recordDiceRoll,
     clearDiceLog,
     updateTokenLight,
+    updateTokenAura,
     toggleTokenStatus,
+    toggleTimeStop,
     focusTokenOnMap,
   };
 }
