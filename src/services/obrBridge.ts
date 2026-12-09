@@ -296,6 +296,141 @@ export async function notifyUser(
   }
 }
 
+export type FloatingHudKey = "hud" | "dock" | "search";
+
+const POPOVER_POS_PREFIX = "obr_red_popover_pos_v1_";
+
+export function getSavedPopoverPos(key: FloatingHudKey): { left: number; top: number } | null {
+  try {
+    const raw = localStorage.getItem(`${POPOVER_POS_PREFIX}${key}`);
+    if (!raw) return null;
+    const p = JSON.parse(raw);
+    if (typeof p?.left === "number" && typeof p?.top === "number") {
+      return { left: Math.round(p.left), top: Math.round(p.top) };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function savePopoverPos(key: FloatingHudKey, pos: { left: number; top: number }): void {
+  try {
+    localStorage.setItem(
+      `${POPOVER_POS_PREFIX}${key}`,
+      JSON.stringify({ left: Math.round(pos.left), top: Math.round(pos.top) })
+    );
+  } catch {
+    // ignore
+  }
+}
+
+export async function getDefaultPopoverPos(
+  key: FloatingHudKey
+): Promise<{ left: number; top: number }> {
+  const vw = OBR.isAvailable ? await OBR.viewport.getWidth() : window.innerWidth;
+  const vh = OBR.isAvailable ? await OBR.viewport.getHeight() : window.innerHeight;
+  if (key === "hud") return { left: Math.round(vw / 2), top: 10 };
+  if (key === "dock") return { left: 16, top: Math.max(80, vh - 16) };
+  return { left: Math.max(320, vw - 66), top: 10 };
+}
+
+export async function getPopoverOriginPos(
+  key: FloatingHudKey
+): Promise<{ left: number; top: number }> {
+  return getSavedPopoverPos(key) || (await getDefaultPopoverPos(key));
+}
+
+function getFloatingPopoverSpec(key: FloatingHudKey) {
+  const base = import.meta.env.BASE_URL;
+  if (key === "hud") {
+    return {
+      id: HUD_POPOVER_ID,
+      url: `${base}?mode=hud`,
+      anchorOrigin: { horizontal: "CENTER" as const, vertical: "TOP" as const },
+      transformOrigin: { horizontal: "CENTER" as const, vertical: "TOP" as const },
+    };
+  }
+  if (key === "dock") {
+    return {
+      id: DOCK_POPOVER_ID,
+      url: `${base}?mode=dock`,
+      anchorOrigin: { horizontal: "LEFT" as const, vertical: "BOTTOM" as const },
+      transformOrigin: { horizontal: "LEFT" as const, vertical: "BOTTOM" as const },
+    };
+  }
+  return {
+    id: SEARCH_POPOVER_ID,
+    url: `${base}?mode=search`,
+    anchorOrigin: { horizontal: "RIGHT" as const, vertical: "TOP" as const },
+    transformOrigin: { horizontal: "RIGHT" as const, vertical: "TOP" as const },
+  };
+}
+
+/**
+ * Move an existing floating HUD popover smoothly without reloading its iframe
+ */
+export async function moveFloatingPopover(
+  key: FloatingHudKey,
+  left: number,
+  top: number,
+  width: number,
+  height: number
+): Promise<{ left: number; top: number }> {
+  if (!OBR.isAvailable) return { left, top };
+  const vw = await OBR.viewport.getWidth();
+  const vh = await OBR.viewport.getHeight();
+  const clampedLeft = Math.max(20, Math.min(vw - 20, Math.round(left)));
+  const clampedTop = Math.max(6, Math.min(vh - 10, Math.round(top)));
+  const spec = getFloatingPopoverSpec(key);
+
+  await OBR.popover.open({
+    id: spec.id,
+    url: spec.url,
+    width,
+    height,
+    anchorReference: "POSITION",
+    anchorPosition: { left: clampedLeft, top: clampedTop },
+    anchorOrigin: spec.anchorOrigin,
+    transformOrigin: spec.transformOrigin,
+    hidePaper: true,
+    disableClickAway: true,
+    marginThreshold: 0,
+  });
+
+  savePopoverPos(key, { left: clampedLeft, top: clampedTop });
+  return { left: clampedLeft, top: clampedTop };
+}
+
+export async function resizeFloatingPopover(
+  key: FloatingHudKey,
+  width?: number,
+  height?: number
+): Promise<void> {
+  if (!OBR.isAvailable) return;
+  const spec = getFloatingPopoverSpec(key);
+  try {
+    if (typeof width === "number") await OBR.popover.setWidth(spec.id, width);
+    if (typeof height === "number") await OBR.popover.setHeight(spec.id, height);
+  } catch {
+    // ignore
+  }
+}
+
+export async function resetAllPopoverPositions(): Promise<void> {
+  for (const k of ["hud", "dock", "search"] as FloatingHudKey[]) {
+    try {
+      localStorage.removeItem(`${POPOVER_POS_PREFIX}${k}`);
+    } catch {
+      // ignore
+    }
+  }
+  await openInitiativeHud();
+  await openQuickDock();
+  await openQuickSearch();
+  await notifyUser("已重置所有浮窗到默认位置", "INFO");
+}
+
 /**
  * Open or close the top-center Floating Initiative HUD popover in Owlbear Rodeo
  */
@@ -303,14 +438,15 @@ export async function openInitiativeHud(): Promise<void> {
   if (!OBR.isAvailable) return;
   try {
     const vw = await OBR.viewport.getWidth();
-    const width = Math.min(720, Math.max(420, Math.round(vw * 0.62)));
+    const width = Math.min(740, Math.max(440, Math.round(vw * 0.62)));
+    const pos = await getPopoverOriginPos("hud");
     await OBR.popover.open({
       id: HUD_POPOVER_ID,
       url: `${import.meta.env.BASE_URL}?mode=hud`,
       width,
       height: 186,
       anchorReference: "POSITION",
-      anchorPosition: { left: Math.round(vw / 2), top: 10 },
+      anchorPosition: pos,
       anchorOrigin: { horizontal: "CENTER", vertical: "TOP" },
       transformOrigin: { horizontal: "CENTER", vertical: "TOP" },
       hidePaper: true,
@@ -332,12 +468,7 @@ export async function closeInitiativeHud(): Promise<void> {
 }
 
 export async function resizeInitiativeHud(height: number): Promise<void> {
-  if (!OBR.isAvailable) return;
-  try {
-    await OBR.popover.setHeight(HUD_POPOVER_ID, height);
-  } catch {
-    // ignore
-  }
+  await resizeFloatingPopover("hud", undefined, height);
 }
 
 /**
@@ -346,14 +477,14 @@ export async function resizeInitiativeHud(height: number): Promise<void> {
 export async function openQuickDock(): Promise<void> {
   if (!OBR.isAvailable) return;
   try {
-    const vh = await OBR.viewport.getHeight();
+    const pos = await getPopoverOriginPos("dock");
     await OBR.popover.open({
       id: DOCK_POPOVER_ID,
       url: `${import.meta.env.BASE_URL}?mode=dock`,
-      width: 690,
-      height: 58,
+      width: 730,
+      height: 56,
       anchorReference: "POSITION",
-      anchorPosition: { left: 16, top: Math.max(80, vh - 74) },
+      anchorPosition: pos,
       anchorOrigin: { horizontal: "LEFT", vertical: "BOTTOM" },
       transformOrigin: { horizontal: "LEFT", vertical: "BOTTOM" },
       hidePaper: true,
@@ -380,14 +511,14 @@ export async function closeQuickDock(): Promise<void> {
 export async function openQuickSearch(): Promise<void> {
   if (!OBR.isAvailable) return;
   try {
-    const vw = await OBR.viewport.getWidth();
+    const pos = await getPopoverOriginPos("search");
     await OBR.popover.open({
       id: SEARCH_POPOVER_ID,
       url: `${import.meta.env.BASE_URL}?mode=search`,
-      width: 300,
+      width: 316,
       height: 46,
       anchorReference: "POSITION",
-      anchorPosition: { left: Math.max(320, vw - 66), top: 10 },
+      anchorPosition: pos,
       anchorOrigin: { horizontal: "RIGHT", vertical: "TOP" },
       transformOrigin: { horizontal: "RIGHT", vertical: "TOP" },
       hidePaper: true,

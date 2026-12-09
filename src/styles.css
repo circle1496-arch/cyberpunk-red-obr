@@ -1228,3 +1228,14 @@ body.hud-mode #root {
   background: rgba(230, 25, 46, 0.14);
   border-color: rgba(230, 25, 46, 0.4);
 }
+
+.drag-handle {
+  cursor: grab !important;
+  touch-action: none;
+}
+
+.drag-handle.dragging {
+  cursor: grabbing !important;
+  color: var(--cyan) !important;
+  border-color: var(--cyan) !important;
+}

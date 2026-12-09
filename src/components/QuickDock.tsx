@@ -12,20 +12,36 @@ import {
   PanelTop,
   Dices,
   PauseCircle,
+  GripVertical,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { useRedSuite } from "../hooks/useRedSuite";
+import { usePopoverDrag } from "../hooks/usePopoverDrag";
 import {
   broadcastSyncViewport,
-  broadcastTransition,
   getLocalAudioPrefs,
   openInitiativeHud,
   openWorkbenchPanel,
+  resizeFloatingPopover,
   setLocalAudioPrefs,
 } from "../services/obrBridge";
 
 export const QuickDock: React.FC = () => {
   const suite = useRedSuite();
   const [muted, setMuted] = useState(() => getLocalAudioPrefs().muted);
+  const [collapsed, setCollapsed] = useState(false);
+
+  const { dragging, dragHandleProps } = usePopoverDrag("dock", () => ({
+    width: collapsed ? 92 : 730,
+    height: 56,
+  }));
+
+  const toggleCollapse = async () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    await resizeFloatingPopover("dock", next ? 92 : 730, 56);
+  };
 
   useEffect(() => {
     document.documentElement.classList.add("hud-mode");
@@ -49,117 +65,142 @@ export const QuickDock: React.FC = () => {
   return (
     <div className="dock-root">
       <div className="dock-bar">
-        <div className="dock-brand" title="Cyberpunk RED Suite">
+        <button
+          className="dock-brand"
+          style={{ border: "none", cursor: "pointer" }}
+          onClick={toggleCollapse}
+          title={collapsed ? "展开快捷栏" : "收起快捷栏"}
+        >
           R
-        </div>
+        </button>
 
-        {isGm && (
+        {!collapsed && (
           <>
-            <button
-              className={`dock-btn ${suite.data.settings.timeStop ? "dock-btn-timestop" : ""}`}
-              onClick={suite.toggleTimeStop}
-              title={
-                suite.data.settings.timeStop
-                  ? "时停生效中：点击解除角色 Token 锁定"
-                  : "开启时停：锁定地图上所有角色 Token"
-              }
-            >
-              <PauseCircle size={13} />
-              <span>{suite.data.settings.timeStop ? "时停中" : "时停"}</span>
-            </button>
+            {isGm && (
+              <>
+                <button
+                  className={`dock-btn ${suite.data.settings.timeStop ? "dock-btn-timestop" : ""}`}
+                  onClick={suite.toggleTimeStop}
+                  title={
+                    suite.data.settings.timeStop
+                      ? "时停生效中：点击解除角色 Token 锁定"
+                      : "开启时停：锁定地图上所有角色 Token"
+                  }
+                >
+                  <PauseCircle size={13} />
+                  <span>{suite.data.settings.timeStop ? "时停中" : "时停"}</span>
+                </button>
 
-            <button
-              className="dock-btn"
-              onClick={broadcastSyncViewport}
-              title="将 GM 当前视角同步给房间内所有玩家"
-            >
-              <Eye size={13} />
-              <span>同步视口</span>
-            </button>
+                <button
+                  className="dock-btn"
+                  onClick={broadcastSyncViewport}
+                  title="将 GM 当前视角同步给房间内所有玩家"
+                >
+                  <Eye size={13} />
+                  <span>同步视口</span>
+                </button>
+
+                <button
+                  className="dock-btn"
+                  onClick={() => openWorkbenchPanel("music")}
+                  title="打开 6 种赛博朋克红转场特效与 GM 控制台"
+                >
+                  <Film size={13} />
+                  <span>转场</span>
+                </button>
+              </>
+            )}
 
             <button
               className="dock-btn"
               onClick={() => openWorkbenchPanel("music")}
-              title="打开 6 种赛博朋克红转场特效与 GM 控制台"
+              title="共享背景音乐与 GM 控制台"
             >
-              <Film size={13} />
-              <span>转场</span>
+              <Music size={13} />
+              <span>音乐</span>
+            </button>
+
+            <span className="dock-sep" />
+
+            <button
+              className="dock-btn"
+              onClick={() => openWorkbenchPanel("dice")}
+              title="赛博朋克红 1d10 检定与 Nd6 伤害掷骰"
+            >
+              <Dices size={13} />
+              <span>骰子</span>
+            </button>
+
+            <button
+              className="dock-btn"
+              onClick={() => openWorkbenchPanel("bestiary")}
+              title="赛博朋克红 NPC / 帮派杂兵图鉴"
+            >
+              <Skull size={13} />
+              <span>NPC图鉴</span>
+            </button>
+
+            <button
+              className="dock-btn"
+              onClick={() => openWorkbenchPanel("characters")}
+              title="赛博朋克红角色卡与 JSON 导入导出"
+            >
+              <Users size={13} />
+              <span>角色卡</span>
+            </button>
+
+            <button
+              className="dock-btn"
+              onClick={() => openWorkbenchPanel("wiki")}
+              title="射程 DV 表、致命伤 2d6、护甲与核心公式"
+            >
+              <BookOpen size={13} />
+              <span>速查</span>
+            </button>
+
+            <button
+              className="dock-btn"
+              onClick={() => openWorkbenchPanel("tokens")}
+              title="Token 赛博血条开关与角色卡绑定"
+            >
+              <Link2 size={13} />
+              <span>血条</span>
+            </button>
+
+            <span className="dock-sep" />
+
+            <button
+              className={`dock-icon-btn ${muted ? "" : "dock-icon-active"}`}
+              onClick={toggleMute}
+              title={muted ? "取消本地静音" : "本地静音背景音乐"}
+            >
+              {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+            </button>
+
+            <button
+              className="dock-icon-btn"
+              onClick={openInitiativeHud}
+              title="打开 / 恢复顶部先攻悬浮窗"
+            >
+              <PanelTop size={14} />
             </button>
           </>
         )}
 
         <button
-          className="dock-btn"
-          onClick={() => openWorkbenchPanel("music")}
-          title="共享背景音乐与 GM 控制台"
-        >
-          <Music size={13} />
-          <span>音乐</span>
-        </button>
-
-        <span className="dock-sep" />
-
-        <button
-          className="dock-btn"
-          onClick={() => openWorkbenchPanel("dice")}
-          title="赛博朋克红 1d10 检定与 Nd6 伤害掷骰"
-        >
-          <Dices size={13} />
-          <span>骰子</span>
-        </button>
-
-        <button
-          className="dock-btn"
-          onClick={() => openWorkbenchPanel("bestiary")}
-          title="赛博朋克红 NPC / 帮派杂兵图鉴"
-        >
-          <Skull size={13} />
-          <span>NPC图鉴</span>
-        </button>
-
-        <button
-          className="dock-btn"
-          onClick={() => openWorkbenchPanel("characters")}
-          title="赛博朋克红角色卡与 JSON 导入导出"
-        >
-          <Users size={13} />
-          <span>角色卡</span>
-        </button>
-
-        <button
-          className="dock-btn"
-          onClick={() => openWorkbenchPanel("wiki")}
-          title="射程 DV 表、致命伤 2d6、护甲与核心公式"
-        >
-          <BookOpen size={13} />
-          <span>速查</span>
-        </button>
-
-        <button
-          className="dock-btn"
-          onClick={() => openWorkbenchPanel("tokens")}
-          title="Token 赛博血条开关与角色卡绑定"
-        >
-          <Link2 size={13} />
-          <span>血条</span>
-        </button>
-
-        <span className="dock-sep" />
-
-        <button
-          className={`dock-icon-btn ${muted ? "" : "dock-icon-active"}`}
-          onClick={toggleMute}
-          title={muted ? "取消本地静音" : "本地静音背景音乐"}
-        >
-          {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
-        </button>
-
-        <button
           className="dock-icon-btn"
-          onClick={openInitiativeHud}
-          title="打开 / 恢复顶部先攻悬浮窗"
+          onClick={toggleCollapse}
+          title={collapsed ? "展开快捷栏" : "收起快捷栏"}
         >
-          <PanelTop size={14} />
+          {collapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
+        </button>
+
+        <button
+          className={`dock-icon-btn drag-handle ${dragging ? "dragging" : ""}`}
+          title="按住拖动快捷栏位置"
+          {...dragHandleProps}
+        >
+          <GripVertical size={13} />
         </button>
       </div>
     </div>

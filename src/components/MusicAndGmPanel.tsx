@@ -23,6 +23,7 @@ import {
   openInitiativeHud,
   openQuickDock,
   openQuickSearch,
+  resetAllPopoverPositions,
   setLocalAudioPrefs,
 } from "../services/obrBridge";
 import { uid } from "../utils/redRules";
@@ -115,6 +116,15 @@ export const MusicAndGmPanel: React.FC<MusicAndGmPanelProps> = ({
           </button>
           <button className="btn btn-sm" onClick={closeQuickSearch}>
             关闭搜索浮窗
+          </button>
+          <button
+            className="btn btn-sm"
+            onClick={async () => {
+              await resetAllPopoverPositions();
+              onLog("已重置全部浮窗到默认位置");
+            }}
+          >
+            重置浮窗位置
           </button>
         </div>
       </div>

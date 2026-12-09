@@ -7,9 +7,11 @@ import {
   X,
   Dices,
   Plus,
+  GripVertical,
 } from "lucide-react";
 import { useRedSuite } from "../hooks/useRedSuite";
-import { closeInitiativeHud, resizeInitiativeHud } from "../services/obrBridge";
+import { usePopoverDrag } from "../hooks/usePopoverDrag";
+import { closeInitiativeHud, resizeFloatingPopover } from "../services/obrBridge";
 import { getWoundState } from "../utils/redRules";
 import { Combatant } from "../types/red";
 
@@ -18,6 +20,11 @@ export const InitiativeHud: React.FC = () => {
   const [collapsed, setCollapsed] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftVal, setDraftVal] = useState("");
+
+  const { dragging, dragHandleProps } = usePopoverDrag("hud", () => ({
+    width: window.innerWidth || 620,
+    height: collapsed ? 50 : 186,
+  }));
 
   useEffect(() => {
     document.documentElement.classList.add("hud-mode");
@@ -31,7 +38,7 @@ export const InitiativeHud: React.FC = () => {
   const toggleCollapse = async () => {
     const next = !collapsed;
     setCollapsed(next);
-    await resizeInitiativeHud(next ? 52 : 186);
+    await resizeFloatingPopover("hud", undefined, next ? 50 : 186);
   };
 
   if (!suite.ready) return null;
@@ -106,6 +113,14 @@ export const InitiativeHud: React.FC = () => {
           title="将地图上选中的 Token 加入先攻列表"
         >
           <Plus size={15} />
+        </button>
+
+        <button
+          className={`hud-icon-btn drag-handle ${dragging ? "dragging" : ""}`}
+          title="按住拖动调整悬浮窗位置"
+          {...dragHandleProps}
+        >
+          <GripVertical size={14} />
         </button>
 
         <button

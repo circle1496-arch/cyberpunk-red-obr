@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Search, X, Swords, UserPlus, Users } from "lucide-react";
+import { Search, X, Swords, UserPlus, Users, GripVertical, ChevronRight } from "lucide-react";
 import { useRedSuite } from "../hooks/useRedSuite";
+import { usePopoverDrag } from "../hooks/usePopoverDrag";
 import { RED_BESTIARY } from "../data/redBestiary";
 import {
   ARMOR_RULE_TABLE,
@@ -12,13 +13,19 @@ import {
 import {
   openInitiativeHud,
   openWorkbenchPanel,
-  resizeQuickSearch,
+  resizeFloatingPopover,
 } from "../services/obrBridge";
 
 export const QuickSearchBar: React.FC = () => {
   const suite = useRedSuite();
   const [query, setQuery] = useState("");
   const [focused, setFocused] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+
+  const { dragging, dragHandleProps } = usePopoverDrag("search", () => ({
+    width: collapsed ? 76 : 316,
+    height: collapsed ? 46 : window.innerHeight || 46,
+  }));
 
   useEffect(() => {
     document.documentElement.classList.add("hud-mode");
@@ -71,12 +78,38 @@ export const QuickSearchBar: React.FC = () => {
     : 0;
 
   useEffect(() => {
-    if (q.length > 0 && focused) {
-      resizeQuickSearch(Math.min(420, Math.max(120, 62 + totalCount * 46)));
+    if (collapsed) {
+      resizeFloatingPopover("search", 76, 46);
+    } else if (q.length > 0 && focused) {
+      resizeFloatingPopover("search", 316, Math.min(420, Math.max(120, 62 + totalCount * 46)));
     } else {
-      resizeQuickSearch(46);
+      resizeFloatingPopover("search", 316, 46);
     }
-  }, [q, focused, totalCount]);
+  }, [collapsed, q, focused, totalCount]);
+
+  if (collapsed) {
+    return (
+      <div className="search-hud-root" style={{ alignItems: "flex-end" }}>
+        <div className="search-hud-box" style={{ padding: "0 6px", gap: 4 }}>
+          <button
+            className="search-hud-clear"
+            onClick={() => setCollapsed(false)}
+            title="展开 RED 快速搜索栏"
+            style={{ color: "var(--cyan)" }}
+          >
+            <Search size={14} />
+          </button>
+          <button
+            className={`search-hud-clear drag-handle ${dragging ? "dragging" : ""}`}
+            title="按住拖动搜索栏位置"
+            {...dragHandleProps}
+          >
+            <GripVertical size={13} />
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="search-hud-root">
@@ -84,7 +117,7 @@ export const QuickSearchBar: React.FC = () => {
         <Search size={13} style={{ color: "var(--cyan)", flexShrink: 0 }} />
         <input
           className="search-hud-input"
-          placeholder="搜索 RED 武器 / 护甲 / 致命伤 / NPC / 角色卡..."
+          placeholder="搜索 RED 武器 / 护甲 / 致命伤 / NPC..."
           value={query}
           onFocus={() => setFocused(true)}
           onChange={(e) => {
@@ -99,10 +132,28 @@ export const QuickSearchBar: React.FC = () => {
               setQuery("");
               setFocused(false);
             }}
+            title="清空"
           >
             <X size={13} />
           </button>
         )}
+        <button
+          className="search-hud-clear"
+          onClick={() => {
+            setFocused(false);
+            setCollapsed(true);
+          }}
+          title="收起搜索栏"
+        >
+          <ChevronRight size={14} />
+        </button>
+        <button
+          className={`search-hud-clear drag-handle ${dragging ? "dragging" : ""}`}
+          title="按住拖动搜索栏位置"
+          {...dragHandleProps}
+        >
+          <GripVertical size={13} />
+        </button>
       </div>
 
       {q && focused && results && (
