@@ -618,8 +618,10 @@ export async function broadcastTransition(payload: TransitionPayload): Promise<v
     window.dispatchEvent(new CustomEvent("red-suite-local-transition", { detail: payload }));
     return;
   }
+  // Always display immediately on sender's screen AND broadcast to all remote players
+  await showLocalTransitionOverlay(payload);
   try {
-    await OBR.broadcast.sendMessage(CHANNEL_TRANSITION, payload, { destination: "ALL" });
+    await OBR.broadcast.sendMessage(CHANNEL_TRANSITION, payload, { destination: "REMOTE" });
   } catch {
     // ignore
   }
@@ -661,14 +663,18 @@ export async function showLocalTransitionOverlay(payload: TransitionPayload): Pr
 }
 
 export async function broadcastDiceRoll(record: DiceRollRecord): Promise<void> {
-  const msg = `${record.isSecret ? "[暗骰] " : ""}${record.rollerName} · ${record.label}: ${record.detail}`;
+  const msg = `🎲 ${record.isSecret ? "[暗骰] " : ""}${record.rollerName} · ${record.label}: ${record.detail}`;
   if (!OBR.isAvailable) return;
+  const variant =
+    record.critType === "crit_success"
+      ? "SUCCESS"
+      : record.critType === "crit_fail" || record.critType === "crit_injury"
+      ? "WARNING"
+      : "INFO";
+  await notifyUser(msg, variant, true);
+  if (record.isSecret) return;
   try {
-    if (record.isSecret) {
-      await notifyUser(msg, "INFO", true);
-      return;
-    }
-    await OBR.broadcast.sendMessage(CHANNEL_DICE_ROLL, record, { destination: "ALL" });
+    await OBR.broadcast.sendMessage(CHANNEL_DICE_ROLL, record, { destination: "REMOTE" });
   } catch {
     // ignore
   }

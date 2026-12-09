@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Users, Skull, BookOpen, Link2, Music, PanelTop, Dices } from "lucide-react";
 import { useRedSuite } from "./hooks/useRedSuite";
 import { CharacterPanel } from "./components/CharacterPanel";
@@ -7,7 +7,7 @@ import { RulesWikiPanel } from "./components/RulesWikiPanel";
 import { DicePanel } from "./components/DicePanel";
 import { TokenSyncPanel } from "./components/TokenSyncPanel";
 import { MusicAndGmPanel } from "./components/MusicAndGmPanel";
-import { openInitiativeHud, PanelTabId } from "./services/obrBridge";
+import { openInitiativeHud, PanelTabId, TransitionPayload } from "./services/obrBridge";
 
 const VALID_TABS: PanelTabId[] = [
   "characters",
@@ -29,8 +29,26 @@ function getInitialCharId(): string | null {
 
 export const App: React.FC = () => {
   const [tab, setTab] = useState<PanelTabId>(getInitialTab);
+  const [localTransition, setLocalTransition] = useState<TransitionPayload | null>(null);
   const initialCharId = getInitialCharId();
   const suite = useRedSuite();
+
+  useEffect(() => {
+    let timer: number | null = null;
+    const onLocalTrans = (e: Event) => {
+      const payload = (e as CustomEvent<TransitionPayload>).detail;
+      if (!payload) return;
+      setLocalTransition(payload);
+      if (timer) window.clearTimeout(timer);
+      const dur = Math.max(1500, Math.min(8000, payload.durationMs || 2800));
+      timer = window.setTimeout(() => setLocalTransition(null), dur);
+    };
+    window.addEventListener("red-suite-local-transition", onLocalTrans);
+    return () => {
+      window.removeEventListener("red-suite-local-transition", onLocalTrans);
+      if (timer) window.clearTimeout(timer);
+    };
+  }, []);
 
   if (!suite.ready) {
     return (
@@ -211,6 +229,37 @@ export const App: React.FC = () => {
 
       {/* Status Log Footer */}
       {suite.lastLog && <footer className="log-bar">▸ {suite.lastLog}</footer>}
+
+      {/* Local Preview Transition Overlay (for standalone browser testing) */}
+      {localTransition && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 9999,
+            pointerEvents: "none",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+          }}
+        >
+          <div
+            className={`transition-banner transition-${localTransition.variant || "combat"}`}
+            style={{
+              animationDuration: `${((localTransition.durationMs || 2800) / 1000).toFixed(2)}s`,
+            }}
+          >
+            {localTransition.kicker && (
+              <div className="transition-kicker">{localTransition.kicker}</div>
+            )}
+            <div className="transition-title">{localTransition.title}</div>
+            {localTransition.subtitle && (
+              <div className="transition-sub">{localTransition.subtitle}</div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };
