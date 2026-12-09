@@ -43,9 +43,12 @@ import { DamagePopover } from "./DamagePopover";
 
 interface CharacterPanelProps {
   characters: RedCharacter[];
+  isGm?: boolean;
+  viewerId?: string;
+  assignablePlayers?: Array<{ id: string; name: string }>;
   tokenLinks: Record<string, string>;
   initialCharId?: string | null;
-  onUpsert: (char: RedCharacter) => Promise<void>;
+  onUpsert: (char: RedCharacter) => Promise<void | string>;
   onDelete: (charId: string) => Promise<void>;
   onImport: (chars: RedCharacter[]) => Promise<void>;
   onAddToCombat: (char: RedCharacter) => Promise<void>;
@@ -62,6 +65,9 @@ interface CharacterPanelProps {
 
 export const CharacterPanel: React.FC<CharacterPanelProps> = ({
   characters,
+  isGm = true,
+  viewerId,
+  assignablePlayers = [],
   tokenLinks,
   initialCharId,
   onUpsert,
@@ -75,6 +81,15 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
 }) => {
   const [editing, setEditing] = useState<RedCharacter | null>(null);
   const [didInitChar, setDidInitChar] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const latest = characters.find((character) => character.id === editing?.id);
+  const canEdit = isGm || Boolean(viewerId && latest?.editorPlayerId === viewerId);
+
+  useEffect(() => {
+    if (!isGm && editing && !latest) setEditing(null);
+    else if (!canEdit && latest && editing !== latest) setEditing(latest);
+  }, [canEdit, editing, isGm, latest]);
 
   useEffect(() => {
     if (initialCharId && !didInitChar && characters.length > 0) {
@@ -183,10 +198,19 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
     };
 
     const handleSave = async () => {
-      await onUpsert(editing);
-      onLog(`已保存角色卡：${editing.handle}`);
-      setEditing(null);
-      setShowDamageBox(false);
+      if (!canEdit || saving) return;
+      setSaving(true);
+      setSaveError("");
+      try {
+        const warning = await onUpsert(editing);
+        onLog(warning || `已保存角色卡：${editing.handle}`);
+        setEditing(null);
+        setShowDamageBox(false);
+      } catch (error) {
+        setSaveError(error instanceof Error ? error.message : "保存失败。");
+      } finally {
+        setSaving(false);
+      }
     };
 
     return (
@@ -198,6 +222,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
             onClick={() => {
               setEditing(null);
               setShowDamageBox(false);
+              setSaveError("");
             }}
           >
             <ArrowLeft size={13} /> 返回列表
@@ -212,12 +237,14 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
             >
               <Download size={12} /> 导出
             </button>
-            <button className="btn btn-primary btn-sm" onClick={handleSave}>
-              <Save size={12} /> 保存角色卡
-            </button>
+            {canEdit ? <button className="btn btn-primary btn-sm" disabled={saving} onClick={handleSave}>
+              <Save size={12} /> {saving ? "正在保存…" : "保存角色卡"}
+            </button> : <span className="badge badge-muted">只读</span>}
           </div>
         </div>
+        {saveError && <div role="alert" className="card">{saveError}</div>}
 
+        <fieldset className="reference-stack character-fields" disabled={!canEdit || saving}>
         {/* Basic Info */}
         <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <div className="card-title">基础档案 · HANDLE & ROLE</div>
@@ -257,7 +284,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
                   })
                 }
               >
-                {(Object.keys(ROLE_INFO) as RedRoleId[]).map((r) => (
+                {(Object.keys(ROLE_INFO) as RedRoleId[]).filter((r) => isGm || r !== "Mook").map((r) => (
                   <option key={r} value={r}>
                     {ROLE_INFO[r].zh} ({r})
                   </option>
@@ -282,7 +309,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
                 }
               />
             </div>
-            <div>
+            {isGm && <div>
               <label className="field-label">类型</label>
               <select
                 className="select"
@@ -294,8 +321,29 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
                 <option value="pc">PC 玩家角色</option>
                 <option value="npc">NPC / 杂兵</option>
               </select>
-            </div>
+            </div>}
           </div>
+          {isGm && (
+            <div className="row wrap">
+              <label className="row">
+                <input type="checkbox" checked={Boolean(editing.isEnemy)}
+                  onChange={(event) => setEditing({ ...editing, isEnemy: event.target.checked })} />
+                敌人
+              </label>
+              {!editing.isNpc && !editing.isEnemy && editing.role !== "Mook" && (
+                <label>
+                  <span className="field-label">可编辑的玩家</span>
+                  <select className="select" value={editing.editorPlayerId || ""}
+                    onChange={(event) => setEditing({ ...editing, editorPlayerId: event.target.value || undefined })}>
+                    <option value="">无（玩家只读）</option>
+                    {editing.editorPlayerId && !assignablePlayers.some(({ id }) => id === editing.editorPlayerId) &&
+                      <option value={editing.editorPlayerId}>已指派玩家（离线）</option>}
+                    {assignablePlayers.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                  </select>
+                </label>
+              )}
+            </div>
+          )}
         </div>
 
         {/* 10 STATs */}
@@ -338,6 +386,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
             <button
               className="btn btn-sm btn-primary"
               onClick={() => setShowDamageBox((v) => !v)}
+              disabled={!isGm}
             >
               <Flame size={11} /> 受击结算
             </button>
@@ -460,7 +509,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
             </div>
           </div>
 
-          {showDamageBox && (
+          {isGm && showDamageBox && (
             <DamagePopover
               currentHp={editing.currentHp}
               maxHp={maxHp}
@@ -898,6 +947,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
             />
           </div>
         </div>
+        </fieldset>
       </div>
     );
   }
@@ -928,7 +978,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       {/* Action Toolbar */}
-      <div className="row wrap">
+      {isGm && <div className="row wrap">
         <button
           className="btn btn-primary btn-sm"
           onClick={() => setEditing(createBlankCharacter())}
@@ -982,7 +1032,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
         >
           <Download size={12} /> 全部导出
         </button>
-      </div>
+      </div>}
 
       {/* Paste JSON Import Drawer */}
       {showImportModal && (
@@ -1090,21 +1140,21 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
                 </div>
 
                 <div className="row" style={{ gap: 3 }}>
-                  <button
+                  {isGm && <button
                     className="btn btn-primary btn-icon"
                     title="加入战斗并自动投掷 1d10+REF 先攻"
                     onClick={() => onAddToCombat(char)}
                   >
                     <Swords size={13} />
-                  </button>
+                  </button>}
                   <button
                     className="btn btn-icon"
-                    title="编辑角色卡"
+                    title={isGm || (viewerId && char.editorPlayerId === viewerId) ? "编辑角色卡" : "查看角色卡"}
                     onClick={() => setEditing(char)}
                   >
                     <Edit3 size={13} />
                   </button>
-                  <button
+                  {isGm && <><button
                     className="btn btn-icon"
                     title="复制角色卡"
                     onClick={() =>
@@ -1112,6 +1162,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
                         ...char,
                         id: uid("char"),
                         handle: `${char.handle} (副本)`,
+                        editorPlayerId: undefined,
                       })
                     }
                   >
@@ -1132,7 +1183,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
                     onClick={() => onDelete(char.id)}
                   >
                     <Trash2 size={12} />
-                  </button>
+                  </button></>}
                 </div>
               </div>
 

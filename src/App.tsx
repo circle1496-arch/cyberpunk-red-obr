@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
+import OBR from "@owlbear-rodeo/sdk";
 import { Users, Skull, BookOpen, Link2, Sliders, PanelTop, Dices, Network } from "lucide-react";
 import { useRedSuite } from "./hooks/useRedSuite";
+import { useSharedRoster } from "./hooks/useSharedRoster";
 import { CharacterPanel } from "./components/CharacterPanel";
 import { NpcBestiaryPanel } from "./components/NpcBestiaryPanel";
 import { RulesWikiPanel } from "./components/RulesWikiPanel";
@@ -36,6 +38,8 @@ export const App: React.FC = () => {
   const [localTransition, setLocalTransition] = useState<TransitionPayload | null>(null);
   const initialCharId = getInitialCharId();
   const suite = useRedSuite();
+  const isGm = suite.playerRole === "GM";
+  const sharedRoster = useSharedRoster(suite.ready && suite.isObr, isGm);
 
   const combatTokenIds = useMemo(
     () =>
@@ -75,9 +79,8 @@ export const App: React.FC = () => {
     );
   }
 
-  const isGm = suite.playerRole === "GM";
   const activeTab: PanelTabId =
-    !isGm && (tab === "characters" || tab === "tokens") ? "dice" : tab;
+    !isGm && tab === "tokens" ? "characters" : tab;
 
   return (
     <div className="app-shell">
@@ -111,9 +114,7 @@ export const App: React.FC = () => {
         </div>
       </header>
 
-      {/* Navigation Tabs (Character Sheets & HP Bar menu are GM-only) */}
-      <nav className={`tab-bar ${isGm ? "tab-bar-7" : "tab-bar-5"}`}>
-        {isGm && (
+      <nav className={`tab-bar ${isGm ? "tab-bar-7" : "tab-bar-6"}`}>
           <button
             className={`tab-btn ${activeTab === "characters" ? "active" : ""}`}
             onClick={() => setTab("characters")}
@@ -121,7 +122,6 @@ export const App: React.FC = () => {
             <Users size={12} />
             <span>角色卡</span>
           </button>
-        )}
 
         <button
           className={`tab-btn ${activeTab === "bestiary" ? "active" : ""}`}
@@ -172,12 +172,19 @@ export const App: React.FC = () => {
 
       {/* Main Content */}
       <main className="app-body">
-        {isGm && activeTab === "characters" && (
+        {!isGm && activeTab === "characters" && sharedRoster.status && (
+          <div className="card" role="status">{sharedRoster.status}</div>
+        )}
+        {activeTab === "characters" && (
           <CharacterPanel
-            characters={suite.data.characters}
-            tokenLinks={suite.data.tokenLinks}
+            key={suite.playerRole}
+            isGm={isGm}
+            viewerId={suite.isObr && !isGm ? OBR.player.id : undefined}
+            assignablePlayers={sharedRoster.players}
+            characters={isGm ? suite.data.characters : sharedRoster.characters}
+            tokenLinks={isGm ? suite.data.tokenLinks : {}}
             initialCharId={initialCharId}
-            onUpsert={suite.upsertCharacter}
+            onUpsert={isGm ? suite.upsertCharacter : sharedRoster.save}
             onDelete={suite.deleteCharacter}
             onImport={suite.importCharacters}
             onAddToCombat={async (char) => {

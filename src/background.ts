@@ -19,7 +19,6 @@ import {
   notifyUser,
   openInitiativeHud,
   openQuickDock,
-  openQuickSearch,
   openQuickTokenPopover,
   openWorkbenchPanel,
   placeTacticalTemplateOnMap,
@@ -31,6 +30,7 @@ import {
 } from "./services/obrBridge";
 import { DiceRollRecord, RedSuiteRoomData, SceneTokenInfo } from "./types/red";
 import { rollRedInitiative, sortCombatants } from "./utils/redRules";
+import { registerPublicRosterHost } from "./services/sharedRoster";
 
 /**
  * Persistent background worker for Cyberpunk RED Suite v3.6:
@@ -335,12 +335,12 @@ async function registerContextMenus() {
 }
 
 OBR.onReady(async () => {
-  // Always open all 3 floating HUDs immediately on room entry (never blocked by room metadata errors)
-  await openInitiativeHud();
-  // Schedule the retry before any OBR registration or metadata calls can delay it.
-  window.setTimeout(() => { void openInitiativeHud(); }, 600);
-  await openQuickDock();
-  await openQuickSearch();
+  for (const open of [openInitiativeHud, openQuickDock]) {
+    void open().then((opened) => {
+      if (!opened) window.setTimeout(() => { void open(); }, 600);
+    });
+  }
+  registerPublicRosterHost();
 
   await registerRightToolbarTools();
   await registerContextMenus();

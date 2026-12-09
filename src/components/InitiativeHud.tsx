@@ -20,6 +20,40 @@ import { Combatant } from "../types/red";
 const HUD_EXPANDED_HEIGHT = 200;
 const HUD_COLLAPSED_HEIGHT = 50;
 
+function HudPortrait({ src, name }: { src?: string; name: string }) {
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<"loading" | "loaded" | "failed">("loading");
+  const [slow, setSlow] = useState(false);
+
+  useEffect(() => {
+    if (!src || state !== "loading") return;
+    const timer = window.setTimeout(() => setSlow(true), 5000);
+    return () => window.clearTimeout(timer);
+  }, [src, state, attempt]);
+
+  return (
+    <>
+      {state !== "loaded" && <div className="hud-portrait-fallback">{name.slice(0, 2)}</div>}
+      {src && state !== "failed" && (
+        <img key={attempt} src={src} alt={name} className="hud-portrait-img"
+          style={{ display: state === "loaded" ? undefined : "none" }}
+          onLoad={() => setState("loaded")} onError={() => setState("failed")} />
+      )}
+      {src && (state === "failed" || (slow && state === "loading")) && (
+        <button className="hud-portrait-retry" title="重试加载头像" aria-label={`重试加载 ${name} 的头像`}
+          onClick={(event) => {
+            event.stopPropagation();
+            setState("loading");
+            setSlow(false);
+            setAttempt((value) => value + 1);
+          }}>
+          ↻
+        </button>
+      )}
+    </>
+  );
+}
+
 export const InitiativeHud: React.FC = () => {
   const suite = useRedSuite();
   const [collapsed, setCollapsed] = useState(false);
@@ -229,13 +263,7 @@ export const InitiativeHud: React.FC = () => {
                     {(() => {
                       const avatarSrc =
                         (c.tokenId ? tokenAvatarMap.get(c.tokenId) : undefined) || c.avatarUrl;
-                      return avatarSrc ? (
-                        <img src={avatarSrc} alt={c.name} className="hud-portrait-img" />
-                      ) : (
-                        <div className="hud-portrait-fallback">
-                          {c.name.slice(0, 2)}
-                        </div>
-                      );
+                      return <HudPortrait key={avatarSrc || ""} src={avatarSrc} name={c.name} />;
                     })()}
 
                     {/* Top-left +REF badge */}

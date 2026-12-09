@@ -62,6 +62,8 @@ export interface RedCharacter {
   roleRank: number;
   avatarUrl?: string;
   isNpc?: boolean;
+  isEnemy?: boolean;
+  editorPlayerId?: string;
   stats: RedStats;
   currentLuck: number;
   currentHp: number;

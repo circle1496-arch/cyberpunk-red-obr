@@ -310,7 +310,7 @@ export function saveCharactersLocal(
   characters: RedCharacter[],
   roomId = getStorageRoomId(),
   broadcast = true
-): void {
+): boolean {
   const key = `${LOCAL_CHARS_STORAGE_PREFIX}${roomId}`;
   try {
     localStorage.setItem(
@@ -323,10 +323,12 @@ export function saveCharactersLocal(
     );
   } catch (err) {
     console.warn("[RED Suite] Failed to save characters locally:", err);
+    return false;
   }
   if (broadcast) {
     emitLocalBus({ type: "characters", roomId, characters });
   }
+  return true;
 }
 
 export function loadDiceLogLocal(
@@ -887,8 +889,8 @@ export async function resetAllPopoverPositions(): Promise<void> {
   await notifyUser("已重置所有浮窗到默认位置", "INFO");
 }
 
-export async function openInitiativeHud(): Promise<void> {
-  if (!OBR.isAvailable) return;
+export async function openInitiativeHud(): Promise<boolean> {
+  if (!OBR.isAvailable) return false;
   try {
     const { vw } = await getSafeViewportSize();
     const width = Math.min(740, Math.max(440, Math.round(vw * 0.62)));
@@ -906,8 +908,10 @@ export async function openInitiativeHud(): Promise<void> {
       disableClickAway: true,
       marginThreshold: 0,
     });
+    return true;
   } catch (err) {
     console.warn("[RED Suite] openInitiativeHud failed:", err);
+    return false;
   }
 }
 
@@ -920,8 +924,8 @@ export async function closeInitiativeHud(): Promise<void> {
   }
 }
 
-export async function openQuickDock(): Promise<void> {
-  if (!OBR.isAvailable) return;
+export async function openQuickDock(): Promise<boolean> {
+  if (!OBR.isAvailable) return false;
   try {
     const pos = await getPopoverOriginPos("dock");
     await OBR.popover.open({
@@ -937,8 +941,9 @@ export async function openQuickDock(): Promise<void> {
       disableClickAway: true,
       marginThreshold: 0,
     });
+    return true;
   } catch {
-    // ignore
+    return false;
   }
 }
 

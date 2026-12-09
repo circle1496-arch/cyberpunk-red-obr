@@ -977,12 +977,31 @@ body.hud-mode #root {
 .tab-bar-7 .tab-btn svg {
   display: none;
 }
+.hud-portrait-retry {
+  position: absolute;
+  right: 4px;
+  bottom: 18px;
+  z-index: 3;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-input);
+  color: var(--cyan);
+  cursor: pointer;
+}
+
 .reference-stack {
   display: flex;
   flex-direction: column;
   gap: 8px;
   overflow-wrap: anywhere;
 }
+.character-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+
 .reference-stack p {
   margin: 0;
 }

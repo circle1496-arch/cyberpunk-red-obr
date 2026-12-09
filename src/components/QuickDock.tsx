@@ -104,15 +104,13 @@ export const QuickDock: React.FC = () => {
             >
               图鉴
             </button>
-            {isGm && (
-              <button
-                className="dock-btn"
-                onClick={() => openWorkbenchPanel("characters")}
-                title="赛博朋克红角色卡与 JSON 导入导出（仅 GM）"
-              >
-                角色
-              </button>
-            )}
+            <button
+              className="dock-btn"
+              onClick={() => openWorkbenchPanel("characters")}
+              title="查看赛博朋克红角色卡"
+            >
+              角色
+            </button>
             <button
               className="dock-btn"
               onClick={() => openWorkbenchPanel("wiki")}
