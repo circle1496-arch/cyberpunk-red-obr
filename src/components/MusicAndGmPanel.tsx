@@ -43,8 +43,8 @@ export const MusicAndGmPanel: React.FC<MusicAndGmPanelProps> = ({
   const [audioPrefs, setAudioPrefs] = useState(getLocalAudioPrefs);
   const [newTitle, setNewTitle] = useState("");
   const [newUrl, setNewUrl] = useState("");
-  const [customTransTitle, setCustomTransTitle] = useState("夜之城 · 新场景");
-  const [customTransSub, setCustomTransSub] = useState("2045 · 红色时代");
+  const [customTransTitle, setCustomTransTitle] = useState("沃森区 · 歌舞伎市场");
+  const [customTransSub, setCustomTransSub] = useState("2045 · 红色时代 · 23:40");
 
   const isGm = playerRole === "GM";
 
@@ -119,10 +119,10 @@ export const MusicAndGmPanel: React.FC<MusicAndGmPanelProps> = ({
         </div>
       </div>
 
-      {/* GM Sync Viewport & Transitions */}
+      {/* GM Sync Viewport & 6 Cyberpunk RED Transitions */}
       {isGm && (
         <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <div className="card-title">GM 视口同步与赛博转场 · GM TOOLS</div>
+          <div className="card-title">GM 视口同步与赛博红转场 · GM TOOLS</div>
           <div className="row wrap">
             <button
               className="btn btn-primary btn-sm"
@@ -133,47 +133,126 @@ export const MusicAndGmPanel: React.FC<MusicAndGmPanelProps> = ({
             >
               <Eye size={12} /> 同步当前视口给全体玩家
             </button>
+          </div>
+
+          <div className="grid-2" style={{ gap: 5 }}>
             <button
               className="btn btn-sm"
+              style={{ borderColor: "rgba(255,42,60,0.55)", color: "#ff6b78" }}
               onClick={() =>
                 broadcastTransition({
-                  title: "高危交火 · COMBAT",
-                  subtitle: "进入战斗时间 · 每轮 3 秒",
+                  title: "高危交火 · COMBAT TIME",
+                  subtitle: "进入战斗时间 · 每轮 3 秒 · 投掷 1d10+REF",
                   variant: "combat",
                 })
               }
             >
-              <Film size={12} /> 战斗转场
+              <Film size={11} /> 高危交火 / 战斗
             </button>
+
             <button
               className="btn btn-sm"
+              style={{ borderColor: "rgba(46,229,157,0.5)", color: "#2ee59d" }}
               onClick={() =>
                 broadcastTransition({
-                  title: "暗网入侵 · NETRUN",
-                  subtitle: "系统警报：检测到非法接入",
-                  variant: "alert",
+                  title: "暗网潜入 · NETRUN",
+                  subtitle: "接入 NET 架构 · 黑客接口行动",
+                  variant: "netrun",
                 })
               }
             >
-              <Film size={12} /> 黑客警报
+              <Film size={11} /> 暗网潜入 / NET
+            </button>
+
+            <button
+              className="btn btn-sm"
+              style={{ borderColor: "rgba(255,176,32,0.5)", color: "#ffb829" }}
+              onClick={() =>
+                broadcastTransition({
+                  title: "休整期 · DOWNTIME",
+                  subtitle: "疗伤恢复 · 护甲修复 · 街头打工结算",
+                  variant: "downtime",
+                })
+              }
+            >
+              <Film size={11} /> 休整期 / 疗伤
+            </button>
+
+            <button
+              className="btn btn-sm"
+              style={{ borderColor: "rgba(0,229,255,0.45)", color: "#00e5ff" }}
+              onClick={() =>
+                broadcastTransition({
+                  title: customTransTitle.trim() || "夜之城 · NIGHT CITY",
+                  subtitle: customTransSub.trim() || "2045 · 红色时代",
+                  variant: "nightcity",
+                })
+              }
+            >
+              <Film size={11} /> 夜之城区域过场
+            </button>
+
+            <button
+              className="btn btn-sm"
+              style={{ borderColor: "rgba(255,42,60,0.75)", color: "#ff2a3c" }}
+              onClick={() =>
+                broadcastTransition({
+                  title: "致命警报 · CRITICAL",
+                  subtitle: "生命体征危急 · 致命伤 / 赛博精神病警告",
+                  variant: "critical",
+                })
+              }
+            >
+              <Film size={11} /> 致命伤 / 精神病
+            </button>
+
+            <button
+              className="btn btn-sm"
+              style={{ borderColor: "rgba(56,189,248,0.65)", color: "#7dd3fc" }}
+              onClick={() =>
+                broadcastTransition({
+                  title: "MAXTAC / 创伤小组抵达",
+                  subtitle: "重装浮空车已进入空域 · 请立即避让",
+                  variant: "maxtac",
+                })
+              }
+            >
+              <Film size={11} /> 暴恐 / 创伤小组
             </button>
           </div>
 
-          <div className="grid-2">
+          <div className="row" style={{ gap: 5 }}>
+            <select
+              className="select"
+              style={{ width: 120 }}
+              value=""
+              onChange={(e) => {
+                if (e.target.value) setCustomTransTitle(e.target.value);
+              }}
+            >
+              <option value="">夜之城区域...</option>
+              <option value="沃森区 · 歌舞伎市场">沃森区</option>
+              <option value="市政中心 · 企业广场">市政中心</option>
+              <option value="海伍德 · 谷地区">海伍德</option>
+              <option value="威斯布鲁克 · 日本街">日本街</option>
+              <option value="太平洲 · 战区">太平洲</option>
+              <option value="圣多明戈 · 工业区">圣多明戈</option>
+              <option value="夜之城外 · 恶土荒原">恶土荒原</option>
+            </select>
             <input
               className="input"
               value={customTransTitle}
               onChange={(e) => setCustomTransTitle(e.target.value)}
               placeholder="自定义转场主标题"
             />
+          </div>
+          <div className="row" style={{ gap: 5 }}>
             <input
               className="input"
               value={customTransSub}
               onChange={(e) => setCustomTransSub(e.target.value)}
-              placeholder="副标题（可选）"
+              placeholder="副标题 / 时间地点"
             />
-          </div>
-          <div className="row" style={{ justifyContent: "flex-end" }}>
             <button
               className="btn btn-cyan btn-sm"
               disabled={!customTransTitle.trim()}
@@ -181,11 +260,11 @@ export const MusicAndGmPanel: React.FC<MusicAndGmPanelProps> = ({
                 broadcastTransition({
                   title: customTransTitle.trim(),
                   subtitle: customTransSub.trim(),
-                  variant: "scene",
+                  variant: "nightcity",
                 })
               }
             >
-              <Film size={12} /> 发送自定义场景转场
+              发送转场
             </button>
           </div>
         </div>

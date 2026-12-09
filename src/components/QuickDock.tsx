@@ -79,14 +79,8 @@ export const QuickDock: React.FC = () => {
 
             <button
               className="dock-btn"
-              onClick={() =>
-                broadcastTransition({
-                  title: "高危交火 · COMBAT",
-                  subtitle: "赛博朋克红 · 进入战斗时间 (3秒/轮)",
-                  variant: "combat",
-                })
-              }
-              title="向全房玩家播放战斗转场特效"
+              onClick={() => openWorkbenchPanel("music")}
+              title="打开 6 种赛博朋克红转场特效与 GM 控制台"
             >
               <Film size={13} />
               <span>转场</span>

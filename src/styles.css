@@ -1060,14 +1060,62 @@ body.hud-mode #root {
   animation: redSlideIn 2.7s ease forwards;
 }
 
-.transition-scene {
+.transition-scene,
+.transition-nightcity {
+  background: linear-gradient(90deg, rgba(8, 10, 16, 0.94), rgba(14, 22, 36, 0.96), rgba(8, 10, 16, 0.94));
   border-top-color: var(--cyan);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.75), 0 0 24px rgba(0, 229, 255, 0.35);
+  border-bottom-color: var(--red-bright);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.8), 0 0 24px rgba(0, 229, 255, 0.35);
 }
 
+.transition-netrun {
+  background: linear-gradient(90deg, rgba(6, 16, 14, 0.94), rgba(8, 34, 28, 0.96), rgba(6, 16, 14, 0.94));
+  border-top-color: #2ee59d;
+  border-bottom-color: #00e5ff;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.8), 0 0 26px rgba(46, 229, 157, 0.45);
+}
+
+.transition-netrun .transition-title {
+  color: #a7ffdf;
+  text-shadow: 0 0 14px rgba(46, 229, 157, 0.8);
+}
+
+.transition-downtime {
+  background: linear-gradient(90deg, rgba(16, 14, 10, 0.94), rgba(38, 26, 12, 0.96), rgba(16, 14, 10, 0.94));
+  border-top-color: #ffb829;
+  border-bottom-color: #f97316;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.8), 0 0 24px rgba(255, 184, 41, 0.4);
+}
+
+.transition-downtime .transition-title {
+  color: #ffe3a3;
+  text-shadow: 0 0 12px rgba(255, 184, 41, 0.65);
+}
+
+@keyframes sirenPulse {
+  0%, 100% {
+    border-top-color: #ff2a3c;
+    border-bottom-color: #00e5ff;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.85), 0 0 28px rgba(255, 42, 60, 0.65);
+  }
+  50% {
+    border-top-color: #00e5ff;
+    border-bottom-color: #ff2a3c;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.85), 0 0 28px rgba(0, 229, 255, 0.65);
+  }
+}
+
+.transition-maxtac {
+  background: linear-gradient(90deg, rgba(12, 10, 22, 0.95), rgba(22, 14, 34, 0.97), rgba(12, 10, 22, 0.95));
+  animation: redSlideIn 2.7s ease forwards, sirenPulse 0.45s linear infinite;
+}
+
+.transition-critical,
 .transition-alert {
-  border-top-color: var(--amber);
-  border-bottom-color: var(--red-bright);
+  background: linear-gradient(90deg, rgba(24, 4, 8, 0.96), rgba(56, 8, 14, 0.98), rgba(24, 4, 8, 0.96));
+  border-top-color: #ff2a3c;
+  border-bottom-color: #ffb020;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.88), 0 0 32px rgba(255, 42, 60, 0.75);
 }
 
 .transition-kicker {

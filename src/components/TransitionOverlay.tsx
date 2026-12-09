@@ -1,5 +1,16 @@
 import React, { useEffect } from "react";
 
+const VARIANT_KICKERS: Record<string, string> = {
+  combat: "// COMBAT TIME · 3 SECONDS PER ROUND //",
+  netrun: "// NET ARCHITECTURE · INTERFACE CONNECTED //",
+  downtime: "// DOWNTIME · RECOVERY · REPAIR · HUSTLE //",
+  nightcity: "// NIGHT CITY · 2045 TIME OF THE RED //",
+  critical: "// ⚠ CRITICAL BIO-MONITOR ALERT ⚠ //",
+  maxtac: "// ⚠ TRAUMA TEAM · MAXTAC AIRBORNE INBOUND ⚠ //",
+  scene: "// NIGHT CITY · SCENE TRANSITION //",
+  alert: "// SYSTEM ALERT //",
+};
+
 export const TransitionOverlay: React.FC = () => {
   const params = new URLSearchParams(window.location.search);
   const title = params.get("title") || "COMBAT INITIATED";
@@ -15,11 +26,12 @@ export const TransitionOverlay: React.FC = () => {
     };
   }, []);
 
+  const kicker = VARIANT_KICKERS[variant] || VARIANT_KICKERS.combat;
+
   return (
     <div className="transition-stage">
       <div className={`transition-banner transition-${variant}`}>
-        <div className="transition-scanline" />
-        <div className="transition-kicker">// CYBERPUNK RED SYSTEM BROADCAST //</div>
+        <div className="transition-kicker">{kicker}</div>
         <div className="transition-title">{title}</div>
         {subtitle && <div className="transition-sub">{subtitle}</div>}
       </div>

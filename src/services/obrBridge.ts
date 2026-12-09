@@ -59,7 +59,7 @@ export type PanelTabId = "characters" | "bestiary" | "wiki" | "dice" | "tokens" 
 export interface TransitionPayload {
   title: string;
   subtitle?: string;
-  variant?: "combat" | "scene" | "alert";
+  variant?: "combat" | "netrun" | "downtime" | "nightcity" | "critical" | "maxtac" | "scene" | "alert";
 }
 
 export function createDefaultRoomData(): RedSuiteRoomData {
@@ -638,43 +638,41 @@ export async function broadcastDiceRoll(record: DiceRollRecord): Promise<void> {
 }
 
 /**
- * Place a fixed Cyberpunk light on the map (streetlamp / neon / flare),
+ * Place a colorless fixed light on the map (Normal Bright / Soft Dim / Wide Normal),
  * automatically raycasted against all walls & closed doors.
  */
 export async function placeFixedLightOnMap(
   position: { x: number; y: number },
-  preset: "streetlamp" | "neon" | "flare" | "soft"
+  preset: "normal" | "soft" | "wide"
 ): Promise<void> {
   if (!OBR.isAvailable) return;
   const ready = await OBR.scene.isReady();
   if (!ready) return;
 
-  const cfg: { radiusMeters: number; color: string; label: string; mode: LightMode } =
-    preset === "streetlamp"
-      ? { radiusMeters: 14, color: "#FFE8A3", label: "路灯 (正常光)", mode: "normal" }
-      : preset === "neon"
-      ? { radiusMeters: 10, color: "#00E5FF", label: "霓虹灯 (柔光)", mode: "soft" }
+  const cfg: { radiusMeters: number; label: string; mode: LightMode } =
+    preset === "normal"
+      ? { radiusMeters: 14, label: "正常光 (14m)", mode: "normal" }
       : preset === "soft"
-      ? { radiusMeters: 12, color: "#93C5FD", label: "环境柔光", mode: "soft" }
-      : { radiusMeters: 20, color: "#FF2A3C", label: "照明弹 (正常光)", mode: "normal" };
+      ? { radiusMeters: 12, label: "柔光 (12m)", mode: "soft" }
+      : { radiusMeters: 24, label: "强光/大范围正常光 (24m)", mode: "normal" };
 
   const groupId = `fl_${Date.now().toString(36)}`;
 
   const core = buildShape()
     .shapeType("CIRCLE")
-    .width(20)
-    .height(20)
-    .fillColor(cfg.color)
-    .fillOpacity(0.95)
+    .width(16)
+    .height(16)
+    .fillColor(cfg.mode === "soft" ? "#CBD5E1" : "#FFFFFF")
+    .fillOpacity(0.9)
     .strokeColor("#0A0C12")
-    .strokeWidth(2.5)
+    .strokeWidth(2)
     .position(position)
     .layer("DRAWING")
     .metadata({
       [FIXED_LIGHT_META_KEY]: {
         groupId,
         radiusMeters: cfg.radiusMeters,
-        color: cfg.color,
+        color: "#FFFFFF",
         mode: cfg.mode,
       },
       [FIXED_LIGHT_PART_KEY]: "core",
@@ -684,7 +682,7 @@ export async function placeFixedLightOnMap(
   await OBR.scene.items.addItems([core]);
   const latest = await loadRoomData();
   await syncTokenOverlaysOnScene(latest);
-  await notifyUser(`已放置固定光源：${cfg.label} (${cfg.radiusMeters}m)`, "SUCCESS");
+  await notifyUser(`已放置无色固定光源：${cfg.label}`, "SUCCESS");
 }
 
 export async function clearFixedLightsOnMap(): Promise<void> {
@@ -1036,15 +1034,19 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
     for (const ov of existingOverlays) {
       const tid = String(ov.metadata[OVERLAY_META_KEY]);
       const part = String(ov.metadata[OVERLAY_PART_KEY] || "label");
+      const tokenLight = activeLights.get(tid);
+      const fixedCore = fixedLightCores.find((f) => f.item.id === tid);
+
       const needed =
         (desired.has(tid) &&
           ((part === "label" && showText) ||
             ((part === "bar-bg" || part === "bar-fill") && showBar))) ||
-        (activeLights.has(tid) &&
-          ((part === "light-aura-path" ||
-            (part === "light-fog-path" && activeLights.get(tid)!.revealFog)))) ||
-        (fixedCoreIds.has(tid) &&
-          (part === "fixed-light-aura" || part === "fixed-light-fog")) ||
+        (Boolean(tokenLight) &&
+          ((part === "light-aura-path" && tokenLight!.mode === "soft") ||
+            (part === "light-fog-path" && tokenLight!.revealFog))) ||
+        (Boolean(fixedCore) &&
+          ((part === "fixed-light-aura" && fixedCore!.mode === "soft") ||
+            part === "fixed-light-fog")) ||
         (activeAuras.has(tid) && part === "tactical-aura") ||
         (activeStatuses.has(tid) && part === "status-label");
       const key = `${tid}:${part}`;
@@ -1238,7 +1240,7 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
       }
     }
 
-    // --- Part 4: Token Personal Lights (2D Raycasted Normal / Soft + Fog Cutout) ---
+    // --- Part 4: Token Personal Lights (Colorless Normal / Neutral Dim Soft + Fog Cutout) ---
     for (const [tokenId, light] of activeLights.entries()) {
       const token = tokenMap.get(tokenId);
       if (!token) continue;
@@ -1250,46 +1252,45 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
       );
       if (commands.length < 3) continue;
 
-      const isSoft = light.mode === "soft";
-      const fillOpacity = isSoft ? 0.11 : 0.24;
-      const strokeOpacity = isSoft ? 0.35 : 0.68;
-      const strokeDash = isSoft ? [10, 8] : [];
-
-      const auraKey = `${tokenId}:light-aura-path`;
-      const existingAura = existingByKey.get(auraKey);
-      if (existingAura) {
-        toUpdateIds.push(existingAura.id);
-        pathUpdates.set(existingAura.id, {
-          commands,
-          position: token.position,
-          fillColor: light.color,
-          fillOpacity,
-          strokeColor: light.color,
-          strokeOpacity,
-          strokeDash,
-          visible: light.visible,
-        });
-      } else {
-        const auraPath = buildPath()
-          .commands(commands)
-          .fillColor(light.color)
-          .fillOpacity(fillOpacity)
-          .strokeColor(light.color)
-          .strokeOpacity(strokeOpacity)
-          .strokeWidth(isSoft ? 1.5 : 2.5)
-          .strokeDash(strokeDash)
-          .position(token.position)
-          .attachedTo(tokenId)
-          .layer("DRAWING")
-          .locked(true)
-          .disableHit(true)
-          .visible(light.visible)
-          .metadata({
-            [OVERLAY_META_KEY]: tokenId,
-            [OVERLAY_PART_KEY]: "light-aura-path",
-          })
-          .build();
-        toAdd.push(auraPath);
+      // Normal light: completely colorless (no tint overlay, pure map colors through fog cutout)
+      // Soft light: fog cutout + subtle neutral dark-gray dim overlay (zero color tint)
+      if (light.mode === "soft") {
+        const auraKey = `${tokenId}:light-aura-path`;
+        const existingAura = existingByKey.get(auraKey);
+        if (existingAura) {
+          toUpdateIds.push(existingAura.id);
+          pathUpdates.set(existingAura.id, {
+            commands,
+            position: token.position,
+            fillColor: "#000000",
+            fillOpacity: 0.28,
+            strokeColor: "#FFFFFF",
+            strokeOpacity: 0.22,
+            strokeDash: [6, 6],
+            visible: light.visible,
+          });
+        } else {
+          const auraPath = buildPath()
+            .commands(commands)
+            .fillColor("#000000")
+            .fillOpacity(0.28)
+            .strokeColor("#FFFFFF")
+            .strokeOpacity(0.22)
+            .strokeWidth(1.5)
+            .strokeDash([6, 6])
+            .position(token.position)
+            .attachedTo(tokenId)
+            .layer("DRAWING")
+            .locked(true)
+            .disableHit(true)
+            .visible(light.visible)
+            .metadata({
+              [OVERLAY_META_KEY]: tokenId,
+              [OVERLAY_PART_KEY]: "light-aura-path",
+            })
+            .build();
+          toAdd.push(auraPath);
+        }
       }
 
       if (light.revealFog) {
@@ -1324,7 +1325,7 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
       }
     }
 
-    // --- Part 4B: Fixed Map Lights (2D Raycasted against Walls & Closed Doors) ---
+    // --- Part 4B: Fixed Map Lights (Colorless Normal / Neutral Dim Soft, wall-blocked) ---
     for (const fl of fixedLightCores) {
       const radiusPx = Math.round((fl.radiusMeters / 2) * dpi);
       const commands = computeVisibilityPathCommands(
@@ -1334,47 +1335,44 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
       );
       if (commands.length < 3) continue;
 
-      const isSoft = fl.mode === "soft";
-      const fillOpacity = isSoft ? 0.11 : 0.24;
-      const strokeOpacity = isSoft ? 0.35 : 0.65;
-      const strokeDash = isSoft ? [10, 8] : [];
-
-      const auraKey = `${fl.item.id}:fixed-light-aura`;
-      const existingAura = existingByKey.get(auraKey);
-      if (existingAura) {
-        toUpdateIds.push(existingAura.id);
-        pathUpdates.set(existingAura.id, {
-          commands,
-          position: fl.item.position,
-          fillColor: fl.color,
-          fillOpacity,
-          strokeColor: fl.color,
-          strokeOpacity,
-          strokeDash,
-          visible: fl.item.visible,
-        });
-      } else {
-        const auraPath = buildPath()
-          .commands(commands)
-          .fillColor(fl.color)
-          .fillOpacity(fillOpacity)
-          .strokeColor(fl.color)
-          .strokeOpacity(strokeOpacity)
-          .strokeWidth(isSoft ? 1.5 : 2)
-          .strokeDash(strokeDash)
-          .position(fl.item.position)
-          .attachedTo(fl.item.id)
-          .layer("DRAWING")
-          .locked(true)
-          .disableHit(true)
-          .visible(fl.item.visible)
-          .metadata({
-            [OVERLAY_META_KEY]: fl.item.id,
-            [OVERLAY_PART_KEY]: "fixed-light-aura",
-            [FIXED_LIGHT_META_KEY]: fl.groupId,
-          })
-          .build();
-        toAdd.push(auraPath);
+      if (fl.mode === "soft") {
+        const auraKey = `${fl.item.id}:fixed-light-aura`;
+        const existingAura = existingByKey.get(auraKey);
+        if (existingAura) {
+          toUpdateIds.push(existingAura.id);
+          pathUpdates.set(existingAura.id, {
+            commands,
+            position: fl.item.position,
+            fillColor: "#000000",
+            fillOpacity: 0.28,
+            strokeColor: "#FFFFFF",
+            strokeOpacity: 0.22,
+            strokeDash: [6, 6],
+            visible: fl.item.visible,
+          });
+        } else {
+          const auraPath = buildPath()
+            .commands(commands)
+            .fillColor("#000000")
+            .fillOpacity(0.28)
+            .strokeColor("#FFFFFF")
+            .strokeOpacity(0.22)
+            .strokeWidth(1.5)
+            .strokeDash([6, 6])
+            .position(fl.item.position)
+            .attachedTo(fl.item.id)
+            .layer("DRAWING")
+            .locked(true)
+            .disableHit(true)
+            .visible(fl.item.visible)
+            .metadata({
+              [OVERLAY_META_KEY]: fl.item.id,
+              [OVERLAY_PART_KEY]: "fixed-light-aura",
+              [FIXED_LIGHT_META_KEY]: fl.groupId,
+            })
+            .build();
+          toAdd.push(auraPath);
+        }
       }
 
       const fogKey = `${fl.item.id}:fixed-light-fog`;

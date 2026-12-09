@@ -1,4 +1,4 @@
-import OBR, { Vector2, ViewportTransform } from "@owlbear-rodeo/sdk";
+import OBR, { buildCurve, buildText, Vector2, ViewportTransform } from "@owlbear-rodeo/sdk";
 import {
   addWallOrDoorSegment,
   buildCombatantFromCharacter,
@@ -84,9 +84,137 @@ async function registerRightToolbarTools() {
   const templateToolId = `${PLUGIN_ID}/tool-templates`;
 
   let dragStartPoint: Vector2 | null = null;
+  let dragDpi = 150;
+  let previewLineId: string | null = null;
+  let previewLabelId: string | null = null;
+  let previewUpdating = false;
+
+  const snapPoint = (pos: Vector2, altKey: boolean): Vector2 => {
+    if (altKey) return pos;
+    const step = Math.max(10, dragDpi / 2);
+    return {
+      x: Math.round(pos.x / step) * step,
+      y: Math.round(pos.y / step) * step,
+    };
+  };
+
+  const clearDragPreview = async () => {
+    const ids = [previewLineId, previewLabelId].filter(Boolean) as string[];
+    previewLineId = null;
+    previewLabelId = null;
+    if (ids.length > 0) {
+      try {
+        await OBR.scene.local.deleteItems(ids);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const startDragPreview = async (
+    pos: Vector2,
+    altKey: boolean,
+    kind: "wall" | "door"
+  ) => {
+    await clearDragPreview();
+    try {
+      dragDpi = await OBR.scene.grid.getDpi();
+    } catch {
+      dragDpi = 150;
+    }
+    const start = snapPoint(pos, altKey);
+    dragStartPoint = start;
+
+    const color = kind === "wall" ? "#FF2A3C" : "#FFB020";
+    const line = buildCurve()
+      .points([
+        { x: 0, y: 0 },
+        { x: 1, y: 0 },
+      ])
+      .position(start)
+      .fillOpacity(0)
+      .strokeColor(color)
+      .strokeOpacity(0.95)
+      .strokeWidth(kind === "wall" ? 6 : 8)
+      .strokeDash([10, 6])
+      .tension(0)
+      .closed(false)
+      .layer("CONTROL")
+      .disableHit(true)
+      .build();
+
+    const label = buildText()
+      .plainText(kind === "wall" ? "墙 0.0m" : "门 0.0m")
+      .fontSize(15)
+      .fontWeight(800)
+      .textAlign("CENTER")
+      .textAlignVertical("MIDDLE")
+      .fillColor(color)
+      .strokeColor("#0A0C12")
+      .strokeWidth(4)
+      .position({ x: start.x, y: start.y - 20 })
+      .layer("CONTROL")
+      .disableHit(true)
+      .build();
+
+    previewLineId = line.id;
+    previewLabelId = label.id;
+    await OBR.scene.local.addItems([line, label]);
+  };
+
+  const moveDragPreview = async (
+    pos: Vector2,
+    altKey: boolean,
+    kind: "wall" | "door"
+  ) => {
+    if (!dragStartPoint || !previewLineId || !previewLabelId || previewUpdating) return;
+    previewUpdating = true;
+    try {
+      const end = snapPoint(pos, altKey);
+      const dx = end.x - dragStartPoint.x;
+      const dy = end.y - dragStartPoint.y;
+      const meters = ((Math.hypot(dx, dy) / Math.max(1, dragDpi)) * 2).toFixed(1);
+      const midX = dragStartPoint.x + dx / 2;
+      const midY = dragStartPoint.y + dy / 2 - 20;
+      const text = `${kind === "wall" ? "墙" : "门"} ${meters}m${altKey ? " (自由)" : ""}`;
+
+      await OBR.scene.local.updateItems([previewLineId, previewLabelId], (items) => {
+        for (const item of items) {
+          if (item.id === previewLineId) {
+            (item as any).points = [
+              { x: 0, y: 0 },
+              { x: dx, y: dy },
+            ];
+          } else if (item.id === previewLabelId) {
+            item.position = { x: midX, y: midY };
+            if ((item as any).text) {
+              (item as any).text.plainText = text;
+            }
+          }
+        }
+      });
+    } catch {
+      // ignore
+    } finally {
+      previewUpdating = false;
+    }
+  };
+
+  const finishDragPreview = async (
+    pos: Vector2,
+    altKey: boolean,
+    kind: "wall" | "door"
+  ) => {
+    const start = dragStartPoint;
+    dragStartPoint = null;
+    await clearDragPreview();
+    if (!start) return;
+    const end = snapPoint(pos, altKey);
+    await addWallOrDoorSegment(start, end, kind);
+  };
 
   try {
-    // --- Tool 1: RED Walls & Doors (with dynamic light/fog blocking) ---
+    // --- Tool 1: RED Walls & Doors (with real-time drag preview & grid snapping) ---
     await OBR.tool.create({
       id: wallToolId,
       icons: [{ icon: `${base}icons/wall.svg`, label: "RED 墙与门 (阻挡光线)" }],
@@ -98,19 +226,23 @@ async function registerRightToolbarTools() {
       icons: [
         {
           icon: `${base}icons/wall.svg`,
-          label: "拖拽绘制阻光墙体",
+          label: "拖拽绘制阻光墙体（按住Alt自由绘制）",
           filter: { activeTools: [wallToolId], roles: ["GM"] },
         },
       ],
       cursors: [{ cursor: "crosshair" }],
-      onToolDragStart: (_ctx, event) => {
-        dragStartPoint = event.pointerPosition;
+      onToolDragStart: async (_ctx, event) => {
+        await startDragPreview(event.pointerPosition, event.altKey, "wall");
+      },
+      onToolDragMove: async (_ctx, event) => {
+        await moveDragPreview(event.pointerPosition, event.altKey, "wall");
       },
       onToolDragEnd: async (_ctx, event) => {
-        if (!dragStartPoint) return;
-        const start = dragStartPoint;
+        await finishDragPreview(event.pointerPosition, event.altKey, "wall");
+      },
+      onToolDragCancel: async () => {
         dragStartPoint = null;
-        await addWallOrDoorSegment(start, event.pointerPosition, "wall");
+        await clearDragPreview();
       },
     });
 
@@ -119,19 +251,23 @@ async function registerRightToolbarTools() {
       icons: [
         {
           icon: `${base}icons/door.svg`,
-          label: "拖拽绘制可开关门",
+          label: "拖拽绘制可开关门（按住Alt自由绘制）",
           filter: { activeTools: [wallToolId], roles: ["GM"] },
         },
       ],
       cursors: [{ cursor: "crosshair" }],
-      onToolDragStart: (_ctx, event) => {
-        dragStartPoint = event.pointerPosition;
+      onToolDragStart: async (_ctx, event) => {
+        await startDragPreview(event.pointerPosition, event.altKey, "door");
+      },
+      onToolDragMove: async (_ctx, event) => {
+        await moveDragPreview(event.pointerPosition, event.altKey, "door");
       },
       onToolDragEnd: async (_ctx, event) => {
-        if (!dragStartPoint) return;
-        const start = dragStartPoint;
+        await finishDragPreview(event.pointerPosition, event.altKey, "door");
+      },
+      onToolDragCancel: async () => {
         dragStartPoint = null;
-        await addWallOrDoorSegment(start, event.pointerPosition, "door");
+        await clearDragPreview();
       },
     });
 
@@ -173,24 +309,24 @@ async function registerRightToolbarTools() {
       },
     });
 
-    // --- Tool 2: RED Fixed Map Lights (Normal Bright vs Soft Dim, wall-blocked) ---
+    // --- Tool 2: RED Fixed Map Lights (Colorless Normal / Soft, wall-blocked) ---
     await OBR.tool.create({
       id: lightToolId,
-      icons: [{ icon: `${base}icons/light.svg`, label: "RED 地图光源 (正常/柔光)" }],
-      defaultMode: `${lightToolId}/streetlamp`,
+      icons: [{ icon: `${base}icons/light.svg`, label: "RED 地图光源 (无色正常/柔光)" }],
+      defaultMode: `${lightToolId}/normal`,
     });
 
     await OBR.tool.createMode({
-      id: `${lightToolId}/streetlamp`,
+      id: `${lightToolId}/normal`,
       icons: [
         {
           icon: `${base}icons/light.svg`,
-          label: "放置路灯 · 正常光 (14m)",
+          label: "放置正常光 (14m · 无色明光)",
           filter: { activeTools: [lightToolId] },
         },
       ],
       onToolClick: async (_ctx, event) => {
-        await placeFixedLightOnMap(event.pointerPosition, "streetlamp");
+        await placeFixedLightOnMap(event.pointerPosition, "normal");
       },
     });
 
@@ -199,7 +335,7 @@ async function registerRightToolbarTools() {
       icons: [
         {
           icon: `${base}icons/light.svg`,
-          label: "放置环境柔光 · 柔光 (12m)",
+          label: "放置柔光 (12m · 中性微光)",
           filter: { activeTools: [lightToolId] },
         },
       ],
@@ -209,30 +345,16 @@ async function registerRightToolbarTools() {
     });
 
     await OBR.tool.createMode({
-      id: `${lightToolId}/neon`,
+      id: `${lightToolId}/wide`,
       icons: [
         {
           icon: `${base}icons/light.svg`,
-          label: "放置霓虹灯 · 柔光 (10m)",
+          label: "放置大范围正常光 (24m · 无色)",
           filter: { activeTools: [lightToolId] },
         },
       ],
       onToolClick: async (_ctx, event) => {
-        await placeFixedLightOnMap(event.pointerPosition, "neon");
-      },
-    });
-
-    await OBR.tool.createMode({
-      id: `${lightToolId}/flare`,
-      icons: [
-        {
-          icon: `${base}icons/damage.svg`,
-          label: "投掷照明弹 · 正常光 (20m)",
-          filter: { activeTools: [lightToolId] },
-        },
-      ],
-      onToolClick: async (_ctx, event) => {
-        await placeFixedLightOnMap(event.pointerPosition, "flare");
+        await placeFixedLightOnMap(event.pointerPosition, "wide");
       },
     });
 
