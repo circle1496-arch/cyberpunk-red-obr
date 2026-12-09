@@ -6,6 +6,7 @@ import {
   Zap,
   X,
   Dices,
+  Plus,
 } from "lucide-react";
 import { useRedSuite } from "../hooks/useRedSuite";
 import { closeInitiativeHud, resizeInitiativeHud } from "../services/obrBridge";
@@ -97,6 +98,14 @@ export const InitiativeHud: React.FC = () => {
           title="一键清空当前先攻列表"
         >
           一键清空
+        </button>
+
+        <button
+          className="hud-icon-btn"
+          onClick={suite.addSelectedTokensToCombat}
+          title="将地图上选中的 Token 加入先攻列表"
+        >
+          <Plus size={15} />
         </button>
 
         <button

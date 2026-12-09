@@ -17,6 +17,9 @@ function obrManifestBasePlugin(base: string): Plugin {
         return `${normalizedBase}${clean}`;
       };
       manifest.icon = prefix(manifest.icon);
+      if (manifest.background_url) {
+        manifest.background_url = prefix(manifest.background_url);
+      }
       if (manifest.action) {
         manifest.action.icon = prefix(manifest.action.icon);
         manifest.action.popover = prefix(manifest.action.popover);
@@ -31,6 +34,14 @@ export default defineConfig(() => {
   return {
     base,
     plugins: [react(), obrManifestBasePlugin(base)],
+    build: {
+      rollupOptions: {
+        input: {
+          main: path.resolve(__dirname, "index.html"),
+          background: path.resolve(__dirname, "background.html"),
+        },
+      },
+    },
     server: {
       cors: true,
       headers: {

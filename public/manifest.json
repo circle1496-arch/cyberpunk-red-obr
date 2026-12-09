@@ -1,15 +1,22 @@
 {
   "name": "Cyberpunk RED Suite",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "manifest_version": 1,
   "author": "RED Suite",
-  "description": "赛博朋克红 (Cyberpunk RED) 跑团套件：1d10+REF 自动先攻战斗追踪、RED 角色卡管理与 JSON 导入导出、地图 Token HP/重伤/护甲 SP 联动。",
+  "description": "赛博朋克红 (Cyberpunk RED) 跑团全功能套件：顶部横排 1d10+REF 先攻悬浮窗、左下角 GM 快捷栏、Token 赛博血条、角色卡/NPC图鉴/规则速查、同步视口、转场与共享音乐。",
   "icon": "/icon.svg",
+  "background_url": "/background.html",
+  "permissions": [
+    {
+      "name": "autoplay",
+      "reason": "Play shared Cyberpunk RED background music in the persistent background."
+    }
+  ],
   "action": {
-    "title": "Cyberpunk RED Suite",
+    "title": "Cyberpunk RED Suite · 工作台",
     "icon": "/icon.svg",
     "popover": "/",
     "height": 640,
-    "width": 440
+    "width": 460
   }
 }

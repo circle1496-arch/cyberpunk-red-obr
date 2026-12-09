@@ -103,6 +103,21 @@ export interface CombatState {
   combatants: Combatant[];
 }
 
+export interface MusicTrack {
+  id: string;
+  title: string;
+  url: string;
+  category?: string;
+}
+
+export interface MusicState {
+  currentTrackId: string | null;
+  isPlaying: boolean;
+  loop: boolean;
+  tracks: MusicTrack[];
+  updatedAt: number;
+}
+
 export interface RedSuiteSettings {
   showTokenHealthBar: boolean;
   showTokenOverlay: boolean;
@@ -116,6 +131,7 @@ export interface RedSuiteRoomData {
   combat: CombatState;
   tokenLinks: Record<string, string>; // tokenId -> characterId
   settings: RedSuiteSettings;
+  music: MusicState;
 }
 
 export interface SceneTokenInfo {

@@ -10,7 +10,6 @@ import {
 } from "../types/red";
 import {
   buildCombatantFromCharacter,
-  CONTEXT_MENU_ID,
   createDefaultRoomData,
   focusTokenOnMap,
   getSceneTokens,
@@ -86,82 +85,6 @@ export function useRedSuite() {
         setData(initial);
         await refreshTokens();
         await syncTokenOverlaysOnScene(initial);
-
-        // Register right-click context menu on map tokens
-        try {
-          await OBR.contextMenu.create({
-            id: CONTEXT_MENU_ID,
-            icons: [
-              {
-                icon: `${import.meta.env.BASE_URL}icon.svg`,
-                label: "加入 / 移出 RED 战斗",
-                filter: {
-                  every: [
-                    { key: "layer", value: "CHARACTER" },
-                    { key: "type", value: "IMAGE" },
-                  ],
-                },
-              },
-            ],
-            onClick: async (context) => {
-              const items = context.items;
-              if (!items.length) return;
-              await commitData((prev) => {
-                let combatants = [...prev.combat.combatants];
-                for (const item of items) {
-                  const existsIdx = combatants.findIndex((c) => c.tokenId === item.id);
-                  if (existsIdx >= 0) {
-                    combatants.splice(existsIdx, 1);
-                  } else {
-                    const linkedCharId = prev.tokenLinks[item.id];
-                    const char = prev.characters.find((c) => c.id === linkedCharId);
-                    const img = item as any;
-                    const tokenInfo: SceneTokenInfo = {
-                      id: item.id,
-                      name: img.text?.plainText?.trim() || item.name || "未命名 Token",
-                      imageUrl: img.image?.url,
-                      visible: item.visible,
-                      layer: item.layer,
-                    };
-                    if (char) {
-                      const rolled = rollRedInitiative(char.stats.REF);
-                      combatants.push(buildCombatantFromCharacter(char, tokenInfo, rolled));
-                    } else {
-                      const rolled = rollRedInitiative(6);
-                      combatants.push({
-                        id: item.id,
-                        tokenId: item.id,
-                        name: tokenInfo.name,
-                        avatarUrl: tokenInfo.imageUrl,
-                        ref: 6,
-                        roll: rolled.roll,
-                        initiative: rolled.total,
-                        currentHp: 35,
-                        maxHp: 35,
-                        headSp: 11,
-                        headMaxSp: 11,
-                        bodySp: 11,
-                        bodyMaxSp: 11,
-                        hidden: !item.visible,
-                        isNpc: false,
-                      });
-                    }
-                  }
-                }
-                return {
-                  ...prev,
-                  combat: {
-                    ...prev.combat,
-                    combatants: sortCombatants(combatants),
-                  },
-                };
-              });
-              await notifyUser("已更新 RED 战斗先攻列表", "SUCCESS");
-            },
-          });
-        } catch (err) {
-          console.warn("[RED Suite] Context menu error:", err);
-        }
 
         const unsubRoom = OBR.room.onMetadataChange((meta) => {
           const incoming = meta[ROOM_META_KEY] as RedSuiteRoomData | undefined;
@@ -692,6 +615,20 @@ export function useRedSuite() {
     [commitData]
   );
 
+  const updateMusic = useCallback(
+    async (patch: Partial<RedSuiteRoomData["music"]>) => {
+      await commitData((prev) => ({
+        ...prev,
+        music: {
+          ...prev.music,
+          ...patch,
+          updatedAt: Date.now(),
+        },
+      }));
+    },
+    [commitData]
+  );
+
   return {
     ready,
     isObr,
@@ -718,6 +655,7 @@ export function useRedSuite() {
     applyDamageToCombatant,
     applyDamageToCharacter,
     updateSettings,
+    updateMusic,
     focusTokenOnMap,
   };
 }

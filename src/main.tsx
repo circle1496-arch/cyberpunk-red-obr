@@ -2,11 +2,20 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { InitiativeHud } from "./components/InitiativeHud";
+import { QuickDock } from "./components/QuickDock";
+import { TransitionOverlay } from "./components/TransitionOverlay";
 import "./styles.css";
 
 const params = new URLSearchParams(window.location.search);
-const isHudMode = params.get("mode") === "hud";
+const mode = params.get("mode");
+
+function renderRoot() {
+  if (mode === "hud") return <InitiativeHud />;
+  if (mode === "dock") return <QuickDock />;
+  if (mode === "transition") return <TransitionOverlay />;
+  return <App />;
+}
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>{isHudMode ? <InitiativeHud /> : <App />}</React.StrictMode>
+  <React.StrictMode>{renderRoot()}</React.StrictMode>
 );

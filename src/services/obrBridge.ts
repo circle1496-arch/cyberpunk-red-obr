@@ -14,7 +14,22 @@ export const OVERLAY_META_KEY = `${PLUGIN_ID}/token-overlay`;
 export const OVERLAY_PART_KEY = `${PLUGIN_ID}/token-overlay-part`;
 export const CONTEXT_MENU_ID = `${PLUGIN_ID}/toggle-combat`;
 export const HUD_POPOVER_ID = `${PLUGIN_ID}/initiative-hud`;
+export const DOCK_POPOVER_ID = `${PLUGIN_ID}/quick-dock`;
+export const PANEL_POPOVER_ID = `${PLUGIN_ID}/workbench-panel`;
+export const TRANSITION_POPOVER_ID = `${PLUGIN_ID}/transition-overlay`;
+export const CHANNEL_VIEWPORT_SYNC = `${PLUGIN_ID}/viewport-sync`;
+export const CHANNEL_TRANSITION = `${PLUGIN_ID}/transition`;
+export const CHANNEL_LOCAL_AUDIO = `${PLUGIN_ID}/local-audio`;
 const LOCAL_STORAGE_KEY = "obr_cyberpunk_red_suite_v1";
+export const LOCAL_AUDIO_STORAGE_KEY = "obr_cyberpunk_red_local_audio_v1";
+
+export type PanelTabId = "characters" | "bestiary" | "wiki" | "tokens" | "music";
+
+export interface TransitionPayload {
+  title: string;
+  subtitle?: string;
+  variant?: "combat" | "scene" | "alert";
+}
 
 export function createDefaultRoomData(): RedSuiteRoomData {
   return {
@@ -32,6 +47,26 @@ export function createDefaultRoomData(): RedSuiteRoomData {
       hiddenBarTokenIds: [],
       autoCenterCamera: true,
       gmOnlyEdit: false,
+    },
+    music: {
+      currentTrackId: null,
+      isPlaying: false,
+      loop: true,
+      tracks: [
+        {
+          id: "preset_bgm_1",
+          title: "夜之城暗巷 · Synthwave (示例)",
+          url: "https://cdn.pixabay.com/audio/2022/03/15/audio_8cb749d484.mp3",
+          category: "探索",
+        },
+        {
+          id: "preset_bgm_2",
+          title: "高危交火 · Cyberpunk Action (示例)",
+          url: "https://cdn.pixabay.com/audio/2022/10/25/audio_946bc6eb4c.mp3",
+          category: "战斗",
+        },
+      ],
+      updatedAt: Date.now(),
     },
   };
 }
@@ -95,6 +130,13 @@ function mergeRoomData(saved: Partial<RedSuiteRoomData>): RedSuiteRoomData {
       hiddenBarTokenIds: Array.isArray(saved.settings?.hiddenBarTokenIds)
         ? saved.settings!.hiddenBarTokenIds
         : [],
+    },
+    music: {
+      ...def.music,
+      ...(saved.music || {}),
+      tracks: Array.isArray(saved.music?.tracks)
+        ? saved.music!.tracks
+        : def.music.tracks,
     },
   };
 }
@@ -248,6 +290,175 @@ export async function resizeInitiativeHud(height: number): Promise<void> {
     await OBR.popover.setHeight(HUD_POPOVER_ID, height);
   } catch {
     // ignore
+  }
+}
+
+/**
+ * Open or close the Bottom-Left Compact Quick Dock (Full Suite style)
+ */
+export async function openQuickDock(): Promise<void> {
+  if (!OBR.isAvailable) return;
+  try {
+    const vh = await OBR.viewport.getHeight();
+    await OBR.popover.open({
+      id: DOCK_POPOVER_ID,
+      url: `${import.meta.env.BASE_URL}?mode=dock`,
+      width: 560,
+      height: 58,
+      anchorReference: "POSITION",
+      anchorPosition: { left: 16, top: Math.max(80, vh - 74) },
+      anchorOrigin: { horizontal: "LEFT", vertical: "BOTTOM" },
+      transformOrigin: { horizontal: "LEFT", vertical: "BOTTOM" },
+      hidePaper: true,
+      disableClickAway: true,
+      marginThreshold: 0,
+    });
+  } catch (err) {
+    console.warn("[RED Suite] Failed to open Quick Dock:", err);
+  }
+}
+
+export async function closeQuickDock(): Promise<void> {
+  if (!OBR.isAvailable) return;
+  try {
+    await OBR.popover.close(DOCK_POPOVER_ID);
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Open a specific module in the Workbench Popover from the Bottom Dock
+ */
+export async function openWorkbenchPanel(tab: PanelTabId): Promise<void> {
+  if (!OBR.isAvailable) {
+    window.open(
+      `${import.meta.env.BASE_URL}?mode=panel&tab=${tab}`,
+      "_blank",
+      "width=480,height=660"
+    );
+    return;
+  }
+  try {
+    const vh = await OBR.viewport.getHeight();
+    await OBR.popover.open({
+      id: PANEL_POPOVER_ID,
+      url: `${import.meta.env.BASE_URL}?mode=panel&tab=${tab}`,
+      width: 470,
+      height: Math.min(640, Math.max(460, vh - 160)),
+      anchorReference: "POSITION",
+      anchorPosition: { left: 16, top: Math.max(70, vh - 86) },
+      anchorOrigin: { horizontal: "LEFT", vertical: "BOTTOM" },
+      transformOrigin: { horizontal: "LEFT", vertical: "BOTTOM" },
+      hidePaper: false,
+      disableClickAway: false,
+      marginThreshold: 12,
+    });
+  } catch (err) {
+    console.warn("[RED Suite] Failed to open Workbench Panel:", err);
+  }
+}
+
+/**
+ * GM Viewport Sync: broadcast current viewport transform to all players in the room
+ */
+export async function broadcastSyncViewport(): Promise<void> {
+  if (!OBR.isAvailable) return;
+  try {
+    const [position, scale] = await Promise.all([
+      OBR.viewport.getPosition(),
+      OBR.viewport.getScale(),
+    ]);
+    await OBR.broadcast.sendMessage(
+      CHANNEL_VIEWPORT_SYNC,
+      { position, scale },
+      { destination: "REMOTE" }
+    );
+    await notifyUser("已同步视口给房间内所有玩家", "SUCCESS");
+  } catch (err) {
+    console.warn("[RED Suite] Viewport sync failed:", err);
+  }
+}
+
+/**
+ * Broadcast Cyberpunk Transition Banner to all clients (including self)
+ */
+export async function broadcastTransition(payload: TransitionPayload): Promise<void> {
+  if (!OBR.isAvailable) {
+    window.dispatchEvent(new CustomEvent("red-suite-local-transition", { detail: payload }));
+    return;
+  }
+  try {
+    await OBR.broadcast.sendMessage(CHANNEL_TRANSITION, payload, {
+      destination: "ALL",
+    });
+  } catch (err) {
+    console.warn("[RED Suite] Transition broadcast failed:", err);
+  }
+}
+
+export async function showLocalTransitionOverlay(payload: TransitionPayload): Promise<void> {
+  if (!OBR.isAvailable) return;
+  try {
+    const vw = await OBR.viewport.getWidth();
+    const vh = await OBR.viewport.getHeight();
+    const qs = new URLSearchParams({
+      mode: "transition",
+      title: payload.title,
+      subtitle: payload.subtitle || "",
+      variant: payload.variant || "combat",
+    });
+    await OBR.popover.open({
+      id: TRANSITION_POPOVER_ID,
+      url: `${import.meta.env.BASE_URL}?${qs.toString()}`,
+      width: Math.min(760, Math.max(360, Math.round(vw * 0.72))),
+      height: 170,
+      anchorReference: "POSITION",
+      anchorPosition: { left: Math.round(vw / 2), top: Math.round(vh * 0.38) },
+      anchorOrigin: { horizontal: "CENTER", vertical: "CENTER" },
+      transformOrigin: { horizontal: "CENTER", vertical: "CENTER" },
+      hidePaper: true,
+      disableClickAway: true,
+      marginThreshold: 0,
+    });
+    window.setTimeout(() => {
+      OBR.popover.close(TRANSITION_POPOVER_ID).catch(() => {});
+    }, 2800);
+  } catch (err) {
+    console.warn("[RED Suite] Failed to open transition overlay:", err);
+  }
+}
+
+export function getLocalAudioPrefs(): { volume: number; muted: boolean } {
+  try {
+    const raw = localStorage.getItem(LOCAL_AUDIO_STORAGE_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      return {
+        volume: typeof p.volume === "number" ? Math.max(0, Math.min(1, p.volume)) : 0.45,
+        muted: Boolean(p.muted),
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return { volume: 0.45, muted: false };
+}
+
+export async function setLocalAudioPrefs(prefs: { volume: number; muted: boolean }): Promise<void> {
+  try {
+    localStorage.setItem(LOCAL_AUDIO_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // ignore
+  }
+  if (OBR.isAvailable) {
+    try {
+      await OBR.broadcast.sendMessage(CHANNEL_LOCAL_AUDIO, prefs, {
+        destination: "LOCAL",
+      });
+    } catch {
+      // ignore
+    }
   }
 }
 
