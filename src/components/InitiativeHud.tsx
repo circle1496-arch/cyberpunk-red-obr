@@ -2,6 +2,8 @@ import React, { useEffect, useState } from "react";
 import {
   ChevronDown,
   ChevronUp,
+  ChevronLeft,
+  ChevronRight,
   Swords,
   Zap,
   X,
@@ -15,15 +17,20 @@ import { closeInitiativeHud, resizeFloatingPopover } from "../services/obrBridge
 import { getWoundState } from "../utils/redRules";
 import { Combatant } from "../types/red";
 
+const HUD_EXPANDED_HEIGHT = 200;
+const HUD_COLLAPSED_HEIGHT = 50;
+
 export const InitiativeHud: React.FC = () => {
   const suite = useRedSuite();
   const [collapsed, setCollapsed] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftVal, setDraftVal] = useState("");
+  const [draggingCardId, setDraggingCardId] = useState<string | null>(null);
+  const [dragOverCardId, setDragOverCardId] = useState<string | null>(null);
 
   const { dragging, dragHandleProps } = usePopoverDrag("hud", () => ({
     width: window.innerWidth || 620,
-    height: collapsed ? 50 : 186,
+    height: collapsed ? HUD_COLLAPSED_HEIGHT : HUD_EXPANDED_HEIGHT,
   }));
 
   useEffect(() => {
@@ -38,7 +45,11 @@ export const InitiativeHud: React.FC = () => {
   const toggleCollapse = async () => {
     const next = !collapsed;
     setCollapsed(next);
-    await resizeFloatingPopover("hud", undefined, next ? 50 : 186);
+    await resizeFloatingPopover(
+      "hud",
+      undefined,
+      next ? HUD_COLLAPSED_HEIGHT : HUD_EXPANDED_HEIGHT
+    );
   };
 
   if (!suite.ready) return null;
@@ -67,53 +78,64 @@ export const InitiativeHud: React.FC = () => {
           {collapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
         </button>
 
-        {!combat.active ? (
-          <button
-            className="hud-pill hud-pill-amber"
-            disabled={visibleCombatants.length === 0}
-            onClick={suite.startOrEndCombat}
-            title="开始战斗并高亮首位行动角色"
-          >
-            <Swords size={14} />
-            <span>战斗准备</span>
-          </button>
+        {isGm ? (
+          <>
+            {!combat.active ? (
+              <button
+                className="hud-pill hud-pill-amber"
+                disabled={visibleCombatants.length === 0}
+                onClick={suite.startOrEndCombat}
+                title="开始战斗并高亮首位行动角色"
+              >
+                <Swords size={14} />
+                <span>战斗准备</span>
+              </button>
+            ) : (
+              <button
+                className="hud-pill hud-pill-amber"
+                onClick={() => suite.stepTurn(1)}
+                title="推进到下一位行动者"
+              >
+                <Swords size={14} />
+                <span>第 {combat.round} 轮 · 下一回合</span>
+              </button>
+            )}
+
+            <button
+              className="hud-pill hud-pill-red"
+              disabled={visibleCombatants.length === 0}
+              onClick={suite.rollAllInitiatives}
+              title="全员自动投掷 1d10 + REF 先攻并排序"
+            >
+              <Zap size={14} />
+              <span>突袭 / 先攻</span>
+            </button>
+
+            <button
+              className="hud-pill hud-pill-clear"
+              disabled={visibleCombatants.length === 0}
+              onClick={suite.clearCombatants}
+              title="一键清空当前先攻列表"
+            >
+              一键清空
+            </button>
+
+            <button
+              className="hud-icon-btn"
+              onClick={suite.addSelectedTokensToCombat}
+              title="将地图上选中的 Token 加入先攻列表"
+            >
+              <Plus size={15} />
+            </button>
+          </>
         ) : (
-          <button
-            className="hud-pill hud-pill-amber"
-            onClick={() => suite.stepTurn(1)}
-            title="推进到下一位行动者"
-          >
-            <Swords size={14} />
-            <span>第 {combat.round} 轮 · 下一回合</span>
-          </button>
+          <div className="hud-pill hud-pill-clear" style={{ cursor: "default" }}>
+            <Swords size={13} />
+            <span>
+              {combat.active ? `战斗中 · 第 ${combat.round} 轮` : "先攻顺序"}
+            </span>
+          </div>
         )}
-
-        <button
-          className="hud-pill hud-pill-red"
-          disabled={visibleCombatants.length === 0}
-          onClick={suite.rollAllInitiatives}
-          title="全员自动投掷 1d10 + REF 先攻"
-        >
-          <Zap size={14} />
-          <span>突袭 / 先攻</span>
-        </button>
-
-        <button
-          className="hud-pill hud-pill-clear"
-          disabled={visibleCombatants.length === 0}
-          onClick={suite.clearCombatants}
-          title="一键清空当前先攻列表"
-        >
-          一键清空
-        </button>
-
-        <button
-          className="hud-icon-btn"
-          onClick={suite.addSelectedTokensToCombat}
-          title="将地图上选中的 Token 加入先攻列表"
-        >
-          <Plus size={15} />
-        </button>
 
         <button
           className={`hud-icon-btn drag-handle ${dragging ? "dragging" : ""}`}
@@ -140,7 +162,7 @@ export const InitiativeHud: React.FC = () => {
               先攻列表为空 · 右键地图 Token「加入 RED 战斗」或在插件面板添加
             </div>
           ) : (
-            visibleCombatants.map((c) => {
+            visibleCombatants.map((c, idx) => {
               const isActive = Boolean(activeCombatant && activeCombatant.id === c.id);
               const wound = getWoundState(c.currentHp, c.maxHp);
               const hpPct = Math.max(
@@ -148,19 +170,57 @@ export const InitiativeHud: React.FC = () => {
                 Math.min(100, (c.currentHp / Math.max(1, c.maxHp)) * 100)
               );
               const rollNum = typeof c.roll === "number" ? c.roll : 0;
+              const showExactHp = isGm || !c.isNpc;
 
               return (
                 <div
                   key={c.id}
+                  draggable={isGm}
+                  onDragStart={(e) => {
+                    if (!isGm) return;
+                    setDraggingCardId(c.id);
+                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.setData("text/plain", c.id);
+                  }}
+                  onDragOver={(e) => {
+                    if (!isGm || !draggingCardId || draggingCardId === c.id) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    setDragOverCardId(c.id);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverCardId === c.id) setDragOverCardId(null);
+                  }}
+                  onDrop={async (e) => {
+                    if (!isGm) return;
+                    e.preventDefault();
+                    const fromId =
+                      draggingCardId || e.dataTransfer.getData("text/plain");
+                    setDraggingCardId(null);
+                    setDragOverCardId(null);
+                    if (fromId && fromId !== c.id) {
+                      await suite.reorderCombatants(fromId, c.id);
+                    }
+                  }}
+                  onDragEnd={() => {
+                    setDraggingCardId(null);
+                    setDragOverCardId(null);
+                  }}
                   className={`hud-card ${isActive ? "hud-card-active" : ""} ${
                     c.hidden ? "hud-card-hidden" : ""
-                  }`}
+                  } ${dragOverCardId === c.id ? "hud-card-drop-target" : ""}`}
                 >
                   {/* Top Portrait Area */}
                   <div
                     className="hud-portrait-wrap"
                     onClick={() => suite.focusTokenOnMap(c.tokenId)}
-                    title={`${c.name} · HP ${c.currentHp}/${c.maxHp} · 头${c.headSp}/躯${c.bodySp}（点击定位）`}
+                    title={
+                      showExactHp
+                        ? `${c.name} · HP ${c.currentHp}/${c.maxHp} · 头${c.headSp}/躯${c.bodySp}（点击定位${
+                            isGm ? "，可左右拖动换位" : ""
+                          }）`
+                        : `${c.name}（点击定位）`
+                    }
                   >
                     {c.avatarUrl ? (
                       <img src={c.avatarUrl} alt={c.name} className="hud-portrait-img" />
@@ -175,17 +235,50 @@ export const InitiativeHud: React.FC = () => {
                       +{c.ref}
                     </span>
 
-                    {/* Hover single re-roll button */}
-                    <button
-                      className="hud-reroll-btn"
-                      title="单人重投 1d10+REF"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        suite.rollSingleInitiative(c.id);
-                      }}
-                    >
-                      <Dices size={11} />
-                    </button>
+                    {/* GM hover controls: single re-roll + left/right order buttons */}
+                    {isGm && (
+                      <>
+                        <button
+                          className="hud-reroll-btn"
+                          title="单人重投 1d10+REF"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            suite.rollSingleInitiative(c.id);
+                          }}
+                        >
+                          <Dices size={11} />
+                        </button>
+
+                        <div
+                          className="hud-order-controls"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            className="hud-order-btn"
+                            disabled={idx === 0}
+                            title="左移一位"
+                            onClick={() => suite.moveCombatantBy(c.id, -1)}
+                          >
+                            <ChevronLeft size={11} />
+                          </button>
+                          <button
+                            className="hud-order-btn"
+                            disabled={idx === visibleCombatants.length - 1}
+                            title="右移一位"
+                            onClick={() => suite.moveCombatantBy(c.id, 1)}
+                          >
+                            <ChevronRight size={11} />
+                          </button>
+                        </div>
+                      </>
+                    )}
+
+                    {/* HP pill overlaid above mini HP bar (GM sees all, players see PCs only) */}
+                    {showExactHp && (
+                      <div className={`hud-hp-pill hud-hp-${wound}`}>
+                        {c.currentHp}/{c.maxHp}
+                      </div>
+                    )}
 
                     {/* Bottom Cyberpunk mini HP bar inside portrait */}
                     <div className="hud-mini-hp-track">
@@ -198,7 +291,7 @@ export const InitiativeHud: React.FC = () => {
 
                   {/* Bottom Initiative Score Footer */}
                   <div className="hud-card-footer">
-                    {editingId === c.id ? (
+                    {isGm && editingId === c.id ? (
                       <input
                         type="number"
                         className="hud-init-input"
@@ -214,8 +307,10 @@ export const InitiativeHud: React.FC = () => {
                     ) : (
                       <button
                         className="hud-init-score"
-                        title="点击手动修改先攻值"
+                        style={{ cursor: isGm ? "pointer" : "default" }}
+                        title={isGm ? "点击手动修改先攻数值" : undefined}
                         onClick={() => {
+                          if (!isGm) return;
                           setEditingId(c.id);
                           setDraftVal(String(c.initiative));
                         }}

@@ -38,12 +38,16 @@ export const QuickSearchBar: React.FC = () => {
 
   const q = query.trim().toLowerCase();
 
+  const isGm = suite.playerRole === "GM";
+
   const results = useMemo(() => {
     if (!q) return null;
 
-    const chars = suite.data.characters.filter(
-      (c) => c.handle.toLowerCase().includes(q) || c.role.toLowerCase().includes(q)
-    );
+    const chars = isGm
+      ? suite.data.characters.filter(
+          (c) => c.handle.toLowerCase().includes(q) || c.role.toLowerCase().includes(q)
+        )
+      : [];
 
     const bestiary = RED_BESTIARY.filter((b) => {
       const sample = b.build();

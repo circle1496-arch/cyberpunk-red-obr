@@ -125,13 +125,15 @@ export const QuickDock: React.FC = () => {
             >
               图鉴
             </button>
-            <button
-              className="dock-btn"
-              onClick={() => openWorkbenchPanel("characters")}
-              title="赛博朋克红角色卡与 JSON 导入导出"
-            >
-              角色
-            </button>
+            {isGm && (
+              <button
+                className="dock-btn"
+                onClick={() => openWorkbenchPanel("characters")}
+                title="赛博朋克红角色卡与 JSON 导入导出（仅 GM）"
+              >
+                角色
+              </button>
+            )}
             <button
               className="dock-btn"
               onClick={() => openWorkbenchPanel("wiki")}
@@ -139,13 +141,15 @@ export const QuickDock: React.FC = () => {
             >
               速查
             </button>
-            <button
-              className="dock-btn"
-              onClick={() => openWorkbenchPanel("tokens")}
-              title="Token 血条 / 光源 / 光环联动"
-            >
-              血条
-            </button>
+            {isGm && (
+              <button
+                className="dock-btn"
+                onClick={() => openWorkbenchPanel("tokens")}
+                title="Token 血条与状态联动（仅 GM）"
+              >
+                血条
+              </button>
+            )}
 
             <span className="dock-sep" />
 

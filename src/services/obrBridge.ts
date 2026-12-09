@@ -242,10 +242,19 @@ export async function focusTokenOnMap(tokenId?: string): Promise<void> {
 }
 
 export async function notifyUser(
-  _message: string,
-  _variant: "DEFAULT" | "INFO" | "SUCCESS" | "WARNING" | "ERROR" = "INFO"
+  message: string,
+  variant: "DEFAULT" | "INFO" | "SUCCESS" | "WARNING" | "ERROR" = "INFO",
+  isDiceRoll = false
 ): Promise<void> {
-  // Disabled per user request: no top toast notification banners after operations
+  // Only show top notification bar for dice roll broadcasts
+  if (!isDiceRoll) return;
+  if (OBR.isAvailable) {
+    try {
+      await OBR.notification.show(message, variant);
+    } catch {
+      // ignore
+    }
+  }
 }
 
 // =========================================================
@@ -391,7 +400,7 @@ export async function openInitiativeHud(): Promise<void> {
       id: HUD_POPOVER_ID,
       url: `${import.meta.env.BASE_URL}?mode=hud`,
       width,
-      height: 186,
+      height: 200,
       anchorReference: "POSITION",
       anchorPosition: pos,
       anchorOrigin: { horizontal: "CENTER", vertical: "TOP" },
@@ -637,7 +646,7 @@ export async function broadcastDiceRoll(record: DiceRollRecord): Promise<void> {
   if (!OBR.isAvailable) return;
   try {
     if (record.isSecret) {
-      await notifyUser(msg, "INFO");
+      await notifyUser(msg, "INFO", true);
       return;
     }
     await OBR.broadcast.sendMessage(CHANNEL_DICE_ROLL, record, { destination: "ALL" });

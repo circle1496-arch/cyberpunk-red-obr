@@ -248,7 +248,7 @@ async function registerContextMenus() {
         {
           icon: `${base}icons/hpbar.svg`,
           label: "显示 / 隐藏血条",
-          filter: charTokenFilter,
+          filter: { ...charTokenFilter, roles: ["GM"] },
         },
       ],
       onClick: async (context) => {
@@ -295,7 +295,7 @@ async function registerContextMenus() {
         {
           icon: `${base}icons/sheet.svg`,
           label: "查看 RED 角色卡",
-          filter: { ...charTokenFilter, max: 1 },
+          filter: { ...charTokenFilter, max: 1, roles: ["GM"] },
         },
       ],
       onClick: async (context) => {
@@ -373,6 +373,6 @@ OBR.onReady(async () => {
         : rec.critType === "crit_fail" || rec.critType === "crit_injury"
         ? "WARNING"
         : "INFO";
-    await notifyUser(`🎲 ${rec.rollerName} · ${rec.label}: ${rec.detail}`, variant);
+    await notifyUser(`🎲 ${rec.rollerName} · ${rec.label}: ${rec.detail}`, variant, true);
   });
 });

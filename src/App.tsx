@@ -43,6 +43,10 @@ export const App: React.FC = () => {
     );
   }
 
+  const isGm = suite.playerRole === "GM";
+  const activeTab: PanelTabId =
+    !isGm && (tab === "characters" || tab === "tokens") ? "dice" : tab;
+
   return (
     <div className="app-shell">
       {/* Header */}
@@ -75,18 +79,20 @@ export const App: React.FC = () => {
         </div>
       </header>
 
-      {/* Navigation Tabs */}
-      <nav className="tab-bar tab-bar-6">
-        <button
-          className={`tab-btn ${tab === "characters" ? "active" : ""}`}
-          onClick={() => setTab("characters")}
-        >
-          <Users size={12} />
-          <span>角色卡</span>
-        </button>
+      {/* Navigation Tabs (Character Sheets & HP Bar menu are GM-only) */}
+      <nav className={`tab-bar ${isGm ? "tab-bar-6" : "tab-bar-4"}`}>
+        {isGm && (
+          <button
+            className={`tab-btn ${activeTab === "characters" ? "active" : ""}`}
+            onClick={() => setTab("characters")}
+          >
+            <Users size={12} />
+            <span>角色卡</span>
+          </button>
+        )}
 
         <button
-          className={`tab-btn ${tab === "bestiary" ? "active" : ""}`}
+          className={`tab-btn ${activeTab === "bestiary" ? "active" : ""}`}
           onClick={() => setTab("bestiary")}
         >
           <Skull size={12} />
@@ -94,7 +100,7 @@ export const App: React.FC = () => {
         </button>
 
         <button
-          className={`tab-btn ${tab === "dice" ? "active" : ""}`}
+          className={`tab-btn ${activeTab === "dice" ? "active" : ""}`}
           onClick={() => setTab("dice")}
         >
           <Dices size={12} />
@@ -102,33 +108,35 @@ export const App: React.FC = () => {
         </button>
 
         <button
-          className={`tab-btn ${tab === "wiki" ? "active" : ""}`}
+          className={`tab-btn ${activeTab === "wiki" ? "active" : ""}`}
           onClick={() => setTab("wiki")}
         >
           <BookOpen size={12} />
           <span>速查</span>
         </button>
 
-        <button
-          className={`tab-btn ${tab === "tokens" ? "active" : ""}`}
-          onClick={() => setTab("tokens")}
-        >
-          <Link2 size={12} />
-          <span>血条</span>
-        </button>
+        {isGm && (
+          <button
+            className={`tab-btn ${activeTab === "tokens" ? "active" : ""}`}
+            onClick={() => setTab("tokens")}
+          >
+            <Link2 size={12} />
+            <span>血条</span>
+          </button>
+        )}
 
         <button
-          className={`tab-btn ${tab === "music" ? "active" : ""}`}
+          className={`tab-btn ${activeTab === "music" ? "active" : ""}`}
           onClick={() => setTab("music")}
         >
           <Music size={12} />
-          <span>GM/音</span>
+          <span>{isGm ? "GM/音" : "音乐"}</span>
         </button>
       </nav>
 
       {/* Main Content */}
       <main className="app-body">
-        {tab === "characters" && (
+        {isGm && activeTab === "characters" && (
           <CharacterPanel
             characters={suite.data.characters}
             tokenLinks={suite.data.tokenLinks}
@@ -146,7 +154,7 @@ export const App: React.FC = () => {
           />
         )}
 
-        {tab === "bestiary" && (
+        {activeTab === "bestiary" && (
           <NpcBestiaryPanel
             onImportCharacter={suite.upsertCharacter}
             onAddToCombat={async (char) => {
@@ -157,7 +165,7 @@ export const App: React.FC = () => {
           />
         )}
 
-        {tab === "dice" && (
+        {activeTab === "dice" && (
           <DicePanel
             diceLog={suite.data.diceLog || []}
             playerRole={suite.playerRole}
@@ -167,9 +175,9 @@ export const App: React.FC = () => {
           />
         )}
 
-        {tab === "wiki" && <RulesWikiPanel />}
+        {activeTab === "wiki" && <RulesWikiPanel />}
 
-        {tab === "tokens" && (
+        {isGm && activeTab === "tokens" && (
           <TokenSyncPanel
             isObr={suite.isObr}
             tokens={suite.sceneTokens}
@@ -192,7 +200,7 @@ export const App: React.FC = () => {
           />
         )}
 
-        {tab === "music" && (
+        {activeTab === "music" && (
           <MusicAndGmPanel
             music={suite.data.music}
             playerRole={suite.playerRole}

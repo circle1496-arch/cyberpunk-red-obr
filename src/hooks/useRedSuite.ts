@@ -385,6 +385,9 @@ export function useRedSuite() {
   const updateCombatant = useCallback(
     async (combatantId: string, patch: Partial<Combatant>, resort = false) => {
       await commitData((prev) => {
+        const activeId = prev.combat.active
+          ? prev.combat.combatants[prev.combat.turnIndex]?.id
+          : undefined;
         let updatedCharId: string | undefined;
         let updatedComb: Combatant | undefined;
 
@@ -398,6 +401,10 @@ export function useRedSuite() {
         if (resort) {
           combatants = sortCombatants(combatants);
         }
+
+        const nextTurnIndex = activeId
+          ? Math.max(0, combatants.findIndex((c) => c.id === activeId))
+          : prev.combat.turnIndex;
 
         // Sync HP / SP / REF back to linked Character Sheet
         let characters = prev.characters;
@@ -422,7 +429,64 @@ export function useRedSuite() {
         return {
           ...prev,
           characters,
-          combat: { ...prev.combat, combatants },
+          combat: { ...prev.combat, turnIndex: nextTurnIndex, combatants },
+        };
+      });
+    },
+    [commitData]
+  );
+
+  const reorderCombatants = useCallback(
+    async (fromId: string, toId: string) => {
+      if (fromId === toId) return;
+      await commitData((prev) => {
+        const list = [...prev.combat.combatants];
+        const fromIdx = list.findIndex((c) => c.id === fromId);
+        const toIdx = list.findIndex((c) => c.id === toId);
+        if (fromIdx < 0 || toIdx < 0) return prev;
+
+        const activeId = prev.combat.active
+          ? list[prev.combat.turnIndex]?.id
+          : undefined;
+
+        const [moved] = list.splice(fromIdx, 1);
+        list.splice(toIdx, 0, moved);
+
+        const nextTurnIndex = activeId
+          ? Math.max(0, list.findIndex((c) => c.id === activeId))
+          : prev.combat.turnIndex;
+
+        return {
+          ...prev,
+          combat: { ...prev.combat, turnIndex: nextTurnIndex, combatants: list },
+        };
+      });
+    },
+    [commitData]
+  );
+
+  const moveCombatantBy = useCallback(
+    async (combatantId: string, delta: -1 | 1) => {
+      await commitData((prev) => {
+        const list = [...prev.combat.combatants];
+        const idx = list.findIndex((c) => c.id === combatantId);
+        const targetIdx = idx + delta;
+        if (idx < 0 || targetIdx < 0 || targetIdx >= list.length) return prev;
+
+        const activeId = prev.combat.active
+          ? list[prev.combat.turnIndex]?.id
+          : undefined;
+
+        const [moved] = list.splice(idx, 1);
+        list.splice(targetIdx, 0, moved);
+
+        const nextTurnIndex = activeId
+          ? Math.max(0, list.findIndex((c) => c.id === activeId))
+          : prev.combat.turnIndex;
+
+        return {
+          ...prev,
+          combat: { ...prev.combat, turnIndex: nextTurnIndex, combatants: list },
         };
       });
     },
@@ -713,6 +777,8 @@ export function useRedSuite() {
     rollAllInitiatives,
     rollSingleInitiative,
     updateCombatant,
+    reorderCombatants,
+    moveCombatantBy,
     removeCombatant,
     clearCombatants,
     toggleTokenBarVisibility,
