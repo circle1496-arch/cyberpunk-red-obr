@@ -131,10 +131,11 @@ async function registerContextMenus() {
         {
           icon: `${base}icon.svg`,
           label: "加入 / 移出 RED 战斗",
-          filter: multiTokenFilter,
+          filter: { ...multiTokenFilter, roles: ["GM"] },
         },
       ],
       onClick: async (context) => {
+        if (await OBR.player.getRole() !== "GM") return;
         const items = context.items.filter(
           (item) =>
             isImage(item) &&
@@ -235,7 +236,7 @@ async function registerContextMenus() {
         {
           icon: `${base}icons/damage.svg`,
           label: "快速受击 / 护甲结算",
-          filter: { ...charTokenFilter, max: 1 },
+          filter: { ...charTokenFilter, max: 1, roles: ["GM"] },
         },
       ],
       onClick: async (context, elementId) => {
@@ -251,7 +252,7 @@ async function registerContextMenus() {
         {
           icon: `${base}icons/status.svg`,
           label: "快捷状态标记",
-          filter: { ...charTokenFilter, max: 1 },
+          filter: { ...charTokenFilter, max: 1, roles: ["GM"] },
         },
       ],
       onClick: async (context, elementId) => {
@@ -271,6 +272,7 @@ async function registerContextMenus() {
         },
       ],
       onClick: async (context) => {
+        if (await OBR.player.getRole() !== "GM") return;
         if (!context.items.length) return;
         try {
           const roomId = getStorageRoomId();
@@ -335,6 +337,8 @@ async function registerContextMenus() {
 OBR.onReady(async () => {
   // Always open all 3 floating HUDs immediately on room entry (never blocked by room metadata errors)
   await openInitiativeHud();
+  // Schedule the retry before any OBR registration or metadata calls can delay it.
+  window.setTimeout(() => { void openInitiativeHud(); }, 600);
   await openQuickDock();
   await openQuickSearch();
 
@@ -347,11 +351,6 @@ OBR.onReady(async () => {
   } catch (err) {
     console.warn("[RED Background] Initial room load warning:", err);
   }
-
-  // Safety re-open once after viewport finishes mounting in case OBR ignored early popover open
-  window.setTimeout(() => {
-    openInitiativeHud().catch(() => {});
-  }, 600);
 
   OBR.scene.onReadyChange(async (ready) => {
     if (ready) {

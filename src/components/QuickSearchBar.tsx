@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Search, X, Swords, UserPlus, Users, GripVertical, ChevronRight } from "lucide-react";
 import { useRedSuite } from "../hooks/useRedSuite";
 import { usePopoverDrag } from "../hooks/usePopoverDrag";
-import { RED_BESTIARY } from "../data/redBestiary";
+import { findBestiaryEntries } from "../data/redBestiary";
 import {
   ARMOR_RULE_TABLE,
   BODY_CRIT_INJURIES,
@@ -38,7 +38,7 @@ export const QuickSearchBar: React.FC = () => {
 
   const q = query.trim().toLowerCase();
 
-  const isGm = suite.playerRole === "GM";
+  const isGm = suite.ready && suite.playerRole === "GM";
 
   const results = useMemo(() => {
     if (!q) return null;
@@ -49,14 +49,7 @@ export const QuickSearchBar: React.FC = () => {
         )
       : [];
 
-    const bestiary = RED_BESTIARY.filter((b) => {
-      const sample = b.build();
-      return (
-        sample.handle.toLowerCase().includes(q) ||
-        b.faction.toLowerCase().includes(q) ||
-        b.summary.toLowerCase().includes(q)
-      );
-    });
+    const bestiary = findBestiaryEntries(q);
 
     const weapons = RANGE_DV_TABLE.filter((r) => r.weapon.toLowerCase().includes(q));
     const armors = ARMOR_RULE_TABLE.filter((a) => a.name.toLowerCase().includes(q));
@@ -71,7 +64,7 @@ export const QuickSearchBar: React.FC = () => {
     );
 
     return { chars, bestiary, weapons, armors, crits };
-  }, [q, suite.data.characters]);
+  }, [q, isGm, suite.data.characters]);
 
   const totalCount = results
     ? results.chars.length +
@@ -184,13 +177,12 @@ export const QuickSearchBar: React.FC = () => {
                 </div>
               ))}
 
-              {results.bestiary.map((b) => {
-                const sample = b.build();
+              {results.bestiary.map(({ entry: b, sample }) => {
                 return (
                   <div key={b.id} className="search-hud-item">
                     <div className="row-between">
                       <span style={{ fontWeight: 700, color: "#fff" }}>{sample.handle}</span>
-                      <div className="row" style={{ gap: 4 }}>
+                      {isGm && <div className="row" style={{ gap: 4 }}>
                         <button
                           className="btn btn-primary btn-sm"
                           style={{ padding: "2px 6px", fontSize: 10 }}
@@ -208,7 +200,7 @@ export const QuickSearchBar: React.FC = () => {
                         >
                           <UserPlus size={10} /> 入库
                         </button>
-                      </div>
+                      </div>}
                     </div>
                     <div style={{ fontSize: 10, color: "var(--text-muted)", marginTop: 2 }}>
                       HP {sample.currentHp} · SP {sample.armor.bodySp} · REF {sample.stats.REF}

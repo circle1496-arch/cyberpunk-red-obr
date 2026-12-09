@@ -25,6 +25,8 @@ export const QuickTokenPopover: React.FC<QuickTokenPopoverProps> = ({
     );
   }
 
+  if (suite.playerRole !== "GM") return <div className="card">此操作仅限 GM。</div>;
+
   const linkedCharId = suite.data.tokenLinks[tokenId];
   const char = linkedCharId
     ? suite.data.characters.find((c) => c.id === linkedCharId)

@@ -124,16 +124,7 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
           <span>战斗切换回合时自动居中镜头到当前行动 Token</span>
         </label>
 
-        <label className="row" style={{ fontSize: 12, cursor: "pointer" }}>
-          <input
-            type="checkbox"
-            checked={settings.hideNpcExactHp}
-            onChange={(e) =>
-              onUpdateSettings({ hideNpcExactHp: e.target.checked })
-            }
-          />
-          <span>隐藏 NPC 地图标签精确 HP 数字（仅显示健康/重伤/濒死）</span>
-        </label>
+        <p className="reference-meta">NPC 的精确 HP 仅在 GM 先攻栏中显示。</p>
 
         {!isObr && (
           <div style={{ fontSize: 11, color: "var(--amber)" }}>

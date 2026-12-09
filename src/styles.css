@@ -966,6 +966,30 @@ body.hud-mode #root {
   padding: 8px 2px;
   gap: 3px;
 }
+.tab-bar-7 {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.tab-bar-7 .tab-btn {
+  font-size: 11px;
+  padding: 8px 2px;
+  gap: 3px;
+}
+.tab-bar-7 .tab-btn svg {
+  display: none;
+}
+.reference-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.reference-stack p {
+  margin: 0;
+}
+.reference-meta {
+  color: var(--text-muted);
+  font-size: 11px;
+}
 
 /* Wiki Tables & Formulas */
 .wiki-table {

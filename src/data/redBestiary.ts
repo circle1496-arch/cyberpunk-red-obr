@@ -1,5 +1,6 @@
 import { RedCharacter } from "../types/red";
 import { createBlankCharacter, uid } from "../utils/redRules";
+import { createCatalogWeapon, WEAPON_CATALOG } from "./redEquipment";
 
 export interface BestiaryEntry {
   id: string;
@@ -8,9 +9,10 @@ export interface BestiaryEntry {
   faction: string;
   summary: string;
   build: () => RedCharacter;
+  source?: string;
 }
 
-export const RED_BESTIARY: BestiaryEntry[] = [
+const LOCAL_BESTIARY: BestiaryEntry[] = [
   {
     id: "mook_booster",
     tier: "Mook",
@@ -48,7 +50,7 @@ export const RED_BESTIARY: BestiaryEntry[] = [
           { id: uid("sk"), name: "闪避", stat: "DEX", level: 3 },
         ],
         cyberware: ["廉价义眼", "刮刀爪"],
-        notes: "核心规则书 p.412 标准杂兵模板。",
+        notes: "插件自制杂兵模板。",
       }),
   },
   {
@@ -288,3 +290,71 @@ export const RED_BESTIARY: BestiaryEntry[] = [
       }),
   },
 ];
+
+type CoreStats = [number, number, number, number, number, number, number, number, number];
+type CoreSkill = [string, keyof RedCharacter["stats"], number];
+type CoreWeapon = string | [string, string];
+
+function coreNpc(
+  page: number, name: string, tier: BestiaryEntry["tier"], faction: string,
+  values: CoreStats, hp: number, sp: number, weapons: CoreWeapon[], skills: CoreSkill[],
+  role: RedCharacter["role"] = "Mook", roleRank = 0,
+): BestiaryEntry {
+  const [INT, REF, DEX, TECH, COOL, WILL, MOVE, BODY, EMP] = values;
+  const stats = { INT, REF, DEX, TECH, COOL, WILL, LUCK: 0, MOVE, BODY, EMP };
+  const source = `核心规则书 p.${page}`;
+  const tierZh = { Mook: "杂鱼", Lieutenant: "中尉", "Mini-Boss": "迷你头目", Boss: "头目" }[tier];
+  const armorName = { 4: "皮衣", 7: "凯夫拉", 11: "轻型护甲", 12: "中型护甲" }[sp as 4 | 7 | 11 | 12];
+  return {
+    id: `core-${name}`, tier, tierZh, faction, summary: source, source,
+    build: () => createBlankCharacter({
+      id: uid("npc"), handle: name, role, roleRank, stats, isNpc: true,
+      currentHp: hp, maxHpOverride: hp, currentHumanity: EMP * 10,
+      armor: { headName: armorName, bodyName: armorName, headSp: sp, bodySp: sp,
+        headMaxSp: sp, bodyMaxSp: sp, shieldSp: 0, shieldMaxSp: 0 },
+      weapons: weapons.map((entry) => {
+        const [id, override] = typeof entry === "string" ? [entry, undefined] : entry;
+        const base = WEAPON_CATALOG.find((weapon) => weapon.id === id);
+        if (!base) throw new Error(`未知图鉴武器：${id}`);
+        return createCatalogWeapon({ ...base, name: override ?? base.name });
+      }),
+      skills: skills.map(([name, stat, base]) => ({ id: uid("sk"), name, stat, level: base - stats[stat] })),
+      notes: `${source}。角色卡收录主要战斗技能，完整技能基准与随身装备见原书。`,
+    }),
+  };
+}
+
+export const RED_BESTIARY = [
+  coreNpc(412, "保镖", "Mook", "安保", [3, 6, 5, 2, 4, 4, 4, 6, 3], 35, 7,
+    [["shotgun", "劣质霰弹枪"], "pistol-very-heavy"], [["长枪射击", "REF", 10], ["手枪", "REF", 10], ["闪避", "DEX", 7]]),
+  coreNpc(412, "爆改帮", "Mook", "街头帮派", [2, 6, 5, 2, 4, 2, 4, 2, 3], 20, 4,
+    [["pistol-very-heavy", "劣质超重型手枪"], ["melee-medium", "开膛手"]], [["手枪", "REF", 12], ["搏击", "DEX", 9], ["闪避", "DEX", 7]]),
+  coreNpc(413, "公路帮", "Mook", "街头帮派", [4, 6, 4, 4, 3, 3, 3, 3, 3], 25, 4,
+    ["pistol-very-heavy", ["bow", "十字弩"], "melee-light"], [["箭术", "REF", 10], ["手枪", "REF", 10], ["近战武器", "DEX", 8], ["闪避", "DEX", 6]]),
+  coreNpc(413, "保安", "Mook", "安保", [3, 7, 4, 2, 2, 3, 3, 5, 3], 30, 7,
+    [["assault-rifle", "劣质突击步枪"], "pistol-very-heavy", "melee-medium"], [["全自动射击", "REF", 10], ["长枪射击", "REF", 10], ["手枪", "REF", 10], ["闪避", "DEX", 6]]),
+  coreNpc(414, "网行者", "Lieutenant", "安保", [7, 5, 4, 7, 4, 5, 5, 3, 4], 30, 11,
+    ["pistol-very-heavy"], [["手枪", "REF", 10], ["电子／安全技术", "TECH", 11], ["闪避", "DEX", 6]], "Netrunner", 4),
+  coreNpc(414, "复垦者头领", "Lieutenant", "复垦者", [3, 6, 6, 5, 4, 5, 4, 6, 4], 40, 11,
+    ["shotgun", "pistol-heavy", "melee-light", "melee-heavy"], [["长枪射击", "REF", 10], ["手枪", "REF", 10], ["近战武器", "DEX", 10], ["闪避", "DEX", 8]]),
+  coreNpc(415, "安保专员", "Lieutenant", "企业安保", [4, 6, 4, 4, 6, 5, 4, 7, 4], 40, 12,
+    ["assault-rifle", "pistol-very-heavy", "melee-medium"], [["全自动射击", "REF", 10], ["长枪射击", "REF", 8], ["手枪", "REF", 8], ["闪避", "DEX", 8]]),
+  coreNpc(415, "游民先驱", "Mini-Boss", "游民", [6, 8, 8, 3, 5, 6, 6, 6, 6], 40, 11,
+    ["assault-rifle", "pistol-very-heavy", "melee-light"], [["长枪射击", "REF", 14], ["手枪", "REF", 14], ["闪避", "DEX", 14]], "Nomad", 4),
+  coreNpc(416, "火焰佣兵", "Mini-Boss", "雇佣兵", [5, 8, 6, 7, 4, 4, 6, 5, 3], 35, 11,
+    ["flamethrower", "pistol-heavy", "melee-heavy"], [["重型武器", "REF", 14], ["手枪", "REF", 14], ["近战武器", "DEX", 13], ["闪避", "DEX", 13]], "Solo", 4),
+  coreNpc(416, "赛博精神病患者", "Boss", "高危威胁", [5, 8, 8, 5, 4, 7, 8, 10, 0], 55, 11,
+    [["grenade-launcher", "弹出式榴弹发射器"], ["smg-heavy", "弹出式重型冲锋枪"], ["melee-very-heavy", "赛博大蛇"], ["melee-heavy", "金刚狼爪"]],
+    [["重型武器", "REF", 14], ["全自动射击", "REF", 14], ["手枪", "REF", 12], ["近战武器", "DEX", 17], ["闪避", "DEX", 13]]),
+  ...LOCAL_BESTIARY,
+];
+
+export const BESTIARY_PREVIEWS = RED_BESTIARY.map((entry) => ({ entry, sample: entry.build() }));
+
+export function findBestiaryEntries(query: string) {
+  const term = query.trim().toLowerCase();
+  return BESTIARY_PREVIEWS.filter(({ entry, sample }) =>
+    [sample.handle, entry.faction, entry.summary, ...sample.weapons.map((weapon) => weapon.name)]
+      .some((value) => value.toLowerCase().includes(term)),
+  );
+}

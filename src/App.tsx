@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Users, Skull, BookOpen, Link2, Sliders, PanelTop, Dices } from "lucide-react";
+import { Users, Skull, BookOpen, Link2, Sliders, PanelTop, Dices, Network } from "lucide-react";
 import { useRedSuite } from "./hooks/useRedSuite";
 import { CharacterPanel } from "./components/CharacterPanel";
 import { NpcBestiaryPanel } from "./components/NpcBestiaryPanel";
 import { RulesWikiPanel } from "./components/RulesWikiPanel";
+import { NetrunnerReferencePanel } from "./components/NetrunnerReferencePanel";
 import { DicePanel } from "./components/DicePanel";
 import { TokenSyncPanel } from "./components/TokenSyncPanel";
 import { GmControlPanel } from "./components/GmControlPanel";
@@ -14,6 +15,7 @@ const VALID_TABS: PanelTabId[] = [
   "bestiary",
   "dice",
   "wiki",
+  "netrunner",
   "tokens",
   "gm",
 ];
@@ -85,7 +87,7 @@ export const App: React.FC = () => {
           <div className="brand-badge">R</div>
           <div>
             <div className="brand-title">Cyberpunk RED Suite</div>
-            <div className="brand-sub">角色卡 · 图鉴 · 骰子 · 速查 · 血条联动</div>
+            <div className="brand-sub">角色卡 · 图鉴 · 骰子 · 速查 · 网行者</div>
           </div>
         </div>
         <div className="row" style={{ gap: 6 }}>
@@ -110,7 +112,7 @@ export const App: React.FC = () => {
       </header>
 
       {/* Navigation Tabs (Character Sheets & HP Bar menu are GM-only) */}
-      <nav className={`tab-bar ${isGm ? "tab-bar-6" : "tab-bar-4"}`}>
+      <nav className={`tab-bar ${isGm ? "tab-bar-7" : "tab-bar-5"}`}>
         {isGm && (
           <button
             className={`tab-btn ${activeTab === "characters" ? "active" : ""}`}
@@ -143,6 +145,10 @@ export const App: React.FC = () => {
         >
           <BookOpen size={12} />
           <span>速查</span>
+        </button>
+
+        <button className={`tab-btn ${activeTab === "netrunner" ? "active" : ""}`} onClick={() => setTab("netrunner")}>
+          <Network size={12} /><span>网行者速查</span>
         </button>
 
         {isGm && (
@@ -186,11 +192,11 @@ export const App: React.FC = () => {
 
         {activeTab === "bestiary" && (
           <NpcBestiaryPanel
+            isGm={isGm}
             onImportCharacter={suite.upsertCharacter}
             onAddToCombat={async (char) => {
               await suite.addCharacterToCombat(char);
             }}
-            onLog={suite.setLastLog}
           />
         )}
 
@@ -205,6 +211,7 @@ export const App: React.FC = () => {
         )}
 
         {activeTab === "wiki" && <RulesWikiPanel />}
+        {activeTab === "netrunner" && <NetrunnerReferencePanel />}
 
         {isGm && activeTab === "tokens" && (
           <TokenSyncPanel

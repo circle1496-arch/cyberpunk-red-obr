@@ -9,7 +9,7 @@ import {
   RANGE_DV_TABLE,
 } from "../data/redWikiData";
 
-type WikiSubTab = "range" | "crit" | "armor" | "formulas";
+type WikiSubTab = "range" | "crit" | "armor" | "formulas" | "actions" | "healing";
 
 export const RulesWikiPanel: React.FC = () => {
   const [subTab, setSubTab] = useState<WikiSubTab>("range");
@@ -42,7 +42,7 @@ export const RulesWikiPanel: React.FC = () => {
           className={`btn btn-sm ${subTab === "crit" ? "btn-primary" : ""}`}
           onClick={() => setSubTab("crit")}
         >
-          致命伤 (2d6)
+          严重伤势 (2d6)
         </button>
         <button
           className={`btn btn-sm ${subTab === "armor" ? "btn-primary" : ""}`}
@@ -56,7 +56,33 @@ export const RulesWikiPanel: React.FC = () => {
         >
           核心公式
         </button>
+        <button className={`btn btn-sm ${subTab === "actions" ? "btn-primary" : ""}`} onClick={() => setSubTab("actions")}>战斗行动</button>
+        <button className={`btn btn-sm ${subTab === "healing" ? "btn-primary" : ""}`} onClick={() => setSubTab("healing")}>伤势与治疗</button>
       </div>
+
+      {subTab === "actions" && (
+        <div className="card reference-stack">
+          <strong>战斗与行动 · 核心规则 p.168–185</strong>
+          <p>每轮约 3 秒。每回合有一次移动和一次动作，移动距离为 MOVE × 2 米／码。可把移动拆在动作前后，冲刺再获得一次移动。</p>
+          <p>固定 DV 须超过。对抗检定平手由防守方获胜。REF 8+ 的目标可以尝试闪避远程攻击。</p>
+          <p>瞄准射击为 ROF 1、命中 −8。瞄准头部时，穿透护甲后的伤害翻倍。</p>
+          <p>近战用 DEX + 近战武器对抗 DEX + 闪避。近战武器按一半 SP（向上取整）计算，搏击照常计算 SP。</p>
+          <p>掩体须完全遮挡。普通攻击打掩体时伤害扣其 HP，摧毁后可对目标射击。</p>
+          <p>霰弹用 DV13 判定，对前方 6 米／码内可见目标投一次 3d6，共用伤害结果。高爆攻击通常覆盖 5 × 5 格。</p>
+          <p>全自动与压制各花一次动作及 10 发弹药。全自动命中后投 2d6，乘以超过 DV 的点数，受武器倍率上限限制。</p>
+          <p>压制针对 25 米／码内未掩护且可见的目标，用 REF + 全自动射击对抗 WILL + 专注，失败者下次移动须寻找掩体。</p>
+        </div>
+      )}
+      {subTab === "healing" && (
+        <div className="card reference-stack">
+          <strong>死亡豁免与急救 · 核心规则 p.186–188、222–223</strong>
+          <p>轻伤稳定 DV10，重伤 DV13，致命伤 DV15。用 TECH + 急救或强化急救 + 1d10，花一个动作。</p>
+          <p>致命伤时动作检定 −4，MOVE −6（最低 1）。回合开始掷 1d10，加死亡豁免惩罚后必须低于 BODY。自然 10 自动失败。</p>
+          <p>每次死亡豁免后惩罚 +1。致命伤期间再次被攻击造成伤害会增加惩罚并造成新的严重伤势。</p>
+          <p>稳定致命伤后回到 1 HP，昏迷 1 分钟。稳定后休息一整天恢复 BODY 点 HP。</p>
+          <p>紧急处理与治愈的技能、DV 和持续时间可能不同，请按严重伤势表处理。</p>
+        </div>
+      )}
 
       {/* 1. Weapon Range DV Table */}
       {subTab === "range" && (
@@ -101,6 +127,14 @@ export const RulesWikiPanel: React.FC = () => {
           <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 6 }}>
             注：单发命中条件为「1d10 + REF + 武器技能 &gt; 目标 DV」（严格大于）。REF ≥ 8 可主动使用闪避对抗远程攻击。
           </div>
+          <div className="card-title">全自动射击 DV（核心规则 p.173）</div>
+          <table className="wiki-table">
+            <thead><tr><th>武器</th>{RANGE_BANDS.slice(0, 5).map((band) => <th key={band}>{band}</th>)}</tr></thead>
+            <tbody>
+              <tr><th>冲锋枪</th>{[20, 17, 20, 25, 30].map((dv, index) => <td key={index}>{dv}</td>)}</tr>
+              <tr><th>突击步枪</th>{[22, 20, 17, 20, 25].map((dv, index) => <td key={index}>{dv}</td>)}</tr>
+            </tbody>
+          </table>
         </div>
       )}
 
@@ -187,7 +221,7 @@ export const RulesWikiPanel: React.FC = () => {
       {/* 3. Armor Table */}
       {subTab === "armor" && (
         <div className="card" style={{ padding: 8 }}>
-          <div className="card-title">官方护甲与属性惩罚表（核心规则 p.96）</div>
+          <div className="card-title">护甲与属性惩罚（核心规则 p.97）</div>
           <table className="wiki-table">
             <thead>
               <tr>
@@ -240,7 +274,7 @@ export const RulesWikiPanel: React.FC = () => {
             <strong>护甲穿透与削减：</strong>伤害 &gt; SP 时穿透造成 (伤害 - SP) 伤害，该部位 SP -1（穿甲弹 -2）；瞄准头部穿透伤害 ×2
           </div>
           <div className="formula-item">
-            <strong>致命伤触发：</strong>任意伤害骰中出现 2 个及以上「6」时，额外造成 5 点无视护甲伤害并抽 1 项 2d6 致命伤
+            <strong>严重伤势触发：</strong>攻击伤害骰出现至少两个 6 时，额外造成 5 点直扣 HP 的伤害，再投相应部位的 2d6 伤势表。已有同项伤势则重骰。
           </div>
         </div>
       )}

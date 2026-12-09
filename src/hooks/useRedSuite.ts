@@ -45,7 +45,7 @@ import {
 export function useRedSuite() {
   const [ready, setReady] = useState(false);
   const [isObr, setIsObr] = useState(false);
-  const [playerRole, setPlayerRole] = useState<"GM" | "PLAYER">("GM");
+  const [playerRole, setPlayerRole] = useState<"GM" | "PLAYER">(() => isObrAvailable() ? "PLAYER" : "GM");
   const [data, setData] = useState<RedSuiteRoomData>(createDefaultRoomData);
   const [sceneTokens, setSceneTokens] = useState<SceneTokenInfo[]>([]);
   const [lastLog, setLastLog] = useState<string>("");
@@ -54,8 +54,7 @@ export function useRedSuite() {
   dataRef.current = data;
 
   /**
-   * Atomically update shared OBR room sync state (combat / tokenLinks / auras / statuses / settings).
-   * Always merges against latest remote room metadata so concurrent iframes never clobber each other.
+   * Update shared combat and Token state against the latest room metadata.
    */
   const commitSyncData = useCallback(
     async (
@@ -63,6 +62,7 @@ export function useRedSuite() {
       shouldSyncOverlays = true
     ): Promise<RedSuiteRoomSyncData | null> => {
       try {
+        if (OBR.isAvailable && await OBR.player.getRole() !== "GM") return null;
         const roomId = getStorageRoomId();
         const latestChars = loadCharactersLocal(roomId);
         const savedSync = await updateRoomSyncData((prev) => updater(prev, latestChars));
@@ -224,6 +224,7 @@ export function useRedSuite() {
   // --- Character Operations (Local GM Roster + Sync linked PCs in Combat/Overlays) ---
   const upsertCharacter = useCallback(
     async (char: RedCharacter) => {
+      if (OBR.isAvailable && await OBR.player.getRole() !== "GM") return;
       const updatedChar = { ...char, updatedAt: Date.now() };
       const maxHp = calcMaxHp(
         updatedChar.stats.BODY,
@@ -276,12 +277,14 @@ export function useRedSuite() {
           characters: nextChars,
         });
       }
+      setLastLog(`已保存角色卡：${updatedChar.handle}`);
     },
     [commitCharacters, commitSyncData]
   );
 
   const deleteCharacter = useCallback(
     async (charId: string) => {
+      if (OBR.isAvailable && await OBR.player.getRole() !== "GM") return;
       commitCharacters((prevChars) => prevChars.filter((c) => c.id !== charId));
 
       const hasLinkOrComb =
@@ -312,6 +315,7 @@ export function useRedSuite() {
 
   const importCharacters = useCallback(
     async (incoming: RedCharacter[]) => {
+      if (OBR.isAvailable && await OBR.player.getRole() !== "GM") return;
       commitCharacters((prevChars) => [...incoming, ...prevChars]);
       setLastLog(`成功导入 ${incoming.length} 张赛博朋克红角色卡`);
       await notifyUser(`成功导入 ${incoming.length} 张角色卡`, "SUCCESS");

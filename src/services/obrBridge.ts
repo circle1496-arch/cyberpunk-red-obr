@@ -42,7 +42,7 @@ const LEGACY_STANDALONE_KEY = "obr_cyberpunk_red_suite_v1";
 const LOCAL_BUS_NAME = "red-suite-local-bus-v2";
 const LOCAL_BUS_EVENT = "red-suite-local-bus-event";
 
-export type PanelTabId = "characters" | "bestiary" | "wiki" | "dice" | "tokens" | "gm";
+export type PanelTabId = "characters" | "bestiary" | "wiki" | "netrunner" | "dice" | "tokens" | "gm";
 export type FloatingHudKey = "hud" | "dock" | "search";
 
 export type LocalBusMessage =
@@ -595,12 +595,18 @@ export async function saveRoomSyncData(data: RedSuiteRoomSyncData): Promise<RedS
     return slim;
   }
 
+  const metadata = await OBR.room.getMetadata();
+  const bytes = byteSizeOfJson({ ...metadata, [ROOM_META_KEY]: slim });
+  if (bytes > OBR_ROOM_META_LIMIT_BYTES) {
+    throw new Error(`房间元数据将达到 ${bytes} 字节，超过共享上限 ${OBR_ROOM_META_LIMIT_BYTES} 字节`);
+  }
   await OBR.room.setMetadata({ [ROOM_META_KEY]: slim });
   emitLocalBus({ type: "room-sync", roomId, syncData: slim });
   return slim;
 }
 
-// Serialized atomic updater: always merges against latest remote room sync data
+// The room lock also serializes writes from other iframes on this device.
+// Other devices are outside the browser's lock scope.
 let syncWriteQueue: Promise<unknown> = Promise.resolve();
 
 export function updateRoomSyncData(
@@ -611,7 +617,10 @@ export function updateRoomSyncData(
     const next = sanitizeRoomSyncData(updater(latest));
     return await saveRoomSyncData(next);
   };
-  const task = syncWriteQueue.then(run, run);
+  const withRoomLock = () => navigator.locks
+    ? navigator.locks.request(`${PLUGIN_ID}/room-write/${getStorageRoomId()}`, run)
+    : run();
+  const task = syncWriteQueue.then(withRoomLock, withRoomLock);
   syncWriteQueue = task.catch(() => {});
   return task;
 }
@@ -1224,23 +1233,21 @@ export async function clearTacticalTemplatesOnMap(): Promise<void> {
 // =========================================================
 export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<void> {
   if (!OBR.isAvailable) return;
-  const ready = await OBR.scene.isReady();
-  if (!ready) return;
 
   try {
+    if (await OBR.player.getRole() !== "GM" || !(await OBR.scene.isReady())) return;
     const allItems = await OBR.scene.items.getItems();
     const existingOverlays = allItems.filter((item) =>
-      Boolean(item.metadata?.[OVERLAY_META_KEY])
+      item.layer === "ATTACHMENT" && Boolean(item.metadata?.[OVERLAY_META_KEY])
     );
 
     const showBar = data.settings.showTokenHealthBar;
     const showText = data.settings.showTokenOverlay;
-    const hideNpcExactHp = Boolean(data.settings.hideNpcExactHp);
     const hiddenSet = new Set(data.settings.hiddenBarTokenIds || []);
 
     const tokenMap = new Map<string, Item>();
     for (const item of allItems) {
-      if (isImage(item)) {
+      if (isImage(item) && item.layer !== "FOG") {
         tokenMap.set(item.id, item);
       }
     }
@@ -1438,7 +1445,7 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
             ? " [重伤-2]"
             : "";
         const labelText =
-          hideNpcExactHp && status.isNpc
+          status.isNpc
             ? `${
                 wound === "mortally_wounded"
                   ? "濒死"
