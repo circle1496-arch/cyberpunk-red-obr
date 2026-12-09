@@ -935,39 +935,40 @@ body.hud-mode #root {
 .dock-bar {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 5px 8px;
-  border-radius: 12px;
-  background: rgba(16, 20, 32, 0.9);
+  gap: 3px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  background: rgba(16, 20, 32, 0.92);
   border: 1px solid rgba(230, 25, 46, 0.45);
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(8px);
+  max-width: 100%;
 }
 
 .dock-brand {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
   background: var(--red);
   color: #fff;
   font-weight: 900;
-  font-size: 13px;
+  font-size: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-right: 2px;
+  margin-right: 1px;
   flex-shrink: 0;
 }
 
 .dock-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 30px;
-  padding: 0 7px;
-  border-radius: 7px;
+  justify-content: center;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 6px;
   border: 1px solid transparent;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.06);
   color: #e6ecf8;
   font-size: 11px;
   font-weight: 600;
@@ -984,15 +985,16 @@ body.hud-mode #root {
 
 .dock-sep {
   width: 1px;
-  height: 18px;
+  height: 16px;
   background: rgba(255, 255, 255, 0.14);
-  margin: 0 2px;
+  margin: 0 1px;
+  flex-shrink: 0;
 }
 
 .dock-icon-btn {
-  width: 30px;
-  height: 30px;
-  border-radius: 7px;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(255, 255, 255, 0.05);
   color: #b7c4de;
@@ -1000,6 +1002,7 @@ body.hud-mode #root {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  flex-shrink: 0;
   transition: all 0.12s ease;
 }
 
