@@ -7,6 +7,7 @@ import {
   CHANNEL_VIEWPORT_SYNC,
   clearTacticalTemplatesOnMap,
   CONTEXT_MENU_DAMAGE_ID,
+  CONTEXT_MENU_HPBAR_ID,
   CONTEXT_MENU_ID,
   CONTEXT_MENU_SHEET_ID,
   CONTEXT_MENU_STATUS_ID,
@@ -238,6 +239,53 @@ async function registerContextMenus() {
         const token = context.items[0];
         if (!token) return;
         await openQuickTokenPopover("quick-status", token.id, elementId);
+      },
+    });
+
+    await OBR.contextMenu.create({
+      id: CONTEXT_MENU_HPBAR_ID,
+      icons: [
+        {
+          icon: `${base}icons/hpbar.svg`,
+          label: "显示 / 隐藏血条",
+          filter: charTokenFilter,
+        },
+      ],
+      onClick: async (context) => {
+        if (!context.items.length) return;
+        const prev = await loadRoomData();
+        const hiddenSet = new Set(prev.settings.hiddenBarTokenIds || []);
+        let shownCount = 0;
+        let hiddenCount = 0;
+
+        for (const item of context.items) {
+          if (hiddenSet.has(item.id)) {
+            hiddenSet.delete(item.id);
+            shownCount++;
+          } else {
+            hiddenSet.add(item.id);
+            hiddenCount++;
+          }
+        }
+
+        const next: RedSuiteRoomData = {
+          ...prev,
+          settings: {
+            ...prev.settings,
+            showTokenHealthBar: shownCount > 0 ? true : prev.settings.showTokenHealthBar,
+            hiddenBarTokenIds: Array.from(hiddenSet),
+          },
+        };
+        await saveRoomData(next);
+        await syncTokenOverlaysOnScene(next);
+        await notifyUser(
+          shownCount > 0 && hiddenCount === 0
+            ? "已显示选中 Token 的血条"
+            : hiddenCount > 0 && shownCount === 0
+            ? "已隐藏选中 Token 的血条"
+            : "已切换选中 Token 的血条显示状态",
+          "INFO"
+        );
       },
     });
 

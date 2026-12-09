@@ -18,6 +18,7 @@ export const TEMPLATE_META_KEY = `${PLUGIN_ID}/tactical-template`;
 export const CONTEXT_MENU_ID = `${PLUGIN_ID}/toggle-combat`;
 export const CONTEXT_MENU_DAMAGE_ID = `${PLUGIN_ID}/quick-damage-menu`;
 export const CONTEXT_MENU_STATUS_ID = `${PLUGIN_ID}/quick-status-menu`;
+export const CONTEXT_MENU_HPBAR_ID = `${PLUGIN_ID}/toggle-hpbar-menu`;
 export const CONTEXT_MENU_SHEET_ID = `${PLUGIN_ID}/open-sheet-menu`;
 export const HUD_POPOVER_ID = `${PLUGIN_ID}/initiative-hud`;
 export const DOCK_POPOVER_ID = `${PLUGIN_ID}/quick-dock`;
