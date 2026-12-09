@@ -188,3 +188,72 @@ export function computeVisibilityPathCommands(
   commands.push([Command.CLOSE]);
   return commands;
 }
+
+/**
+ * 2D Segment-Segment intersection between movement (p1 -> p2) and wall (a -> b).
+ * Returns t in [0, 1] along movement segment if they intersect, else null.
+ */
+function intersectMovementWithSegment(
+  p1: Vector2,
+  p2: Vector2,
+  seg: Segment2D
+): number | null {
+  const rx = p2.x - p1.x;
+  const ry = p2.y - p1.y;
+  const sx = seg.b.x - seg.a.x;
+  const sy = seg.b.y - seg.a.y;
+  const denom = rx * sy - ry * sx;
+  if (Math.abs(denom) < 1e-8) return null;
+
+  const qpx = seg.a.x - p1.x;
+  const qpy = seg.a.y - p1.y;
+  const t = (qpx * sy - qpy * sx) / denom;
+  const u = (qpx * ry - qpy * rx) / denom;
+
+  if (t >= 0 && t <= 1 && u >= -1e-4 && u <= 1 + 1e-4) {
+    return t;
+  }
+  return null;
+}
+
+/**
+ * Clamp token movement against walls and closed doors so the token stops cleanly
+ * right before the wall edge (with `marginPx` buffer) instead of passing through.
+ */
+export function clampMovementAgainstWalls(
+  prevPos: Vector2,
+  nextPos: Vector2,
+  segments: Segment2D[],
+  marginPx = 8
+): { blocked: boolean; position: Vector2 } {
+  const dx = nextPos.x - prevPos.x;
+  const dy = nextPos.y - prevPos.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 0.5 || segments.length === 0) {
+    return { blocked: false, position: nextPos };
+  }
+
+  let minT: number | null = null;
+  for (const seg of segments) {
+    const t = intersectMovementWithSegment(prevPos, nextPos, seg);
+    if (t !== null && (minT === null || t < minT)) {
+      minT = t;
+    }
+  }
+
+  if (minT === null) {
+    return { blocked: false, position: nextPos };
+  }
+
+  const hitDist = minT * dist;
+  const safeDist = Math.max(0, hitDist - Math.min(marginPx, hitDist));
+  const ratio = safeDist / dist;
+
+  return {
+    blocked: true,
+    position: {
+      x: Math.round((prevPos.x + dx * ratio) * 10) / 10,
+      y: Math.round((prevPos.y + dy * ratio) * 10) / 10,
+    },
+  };
+}

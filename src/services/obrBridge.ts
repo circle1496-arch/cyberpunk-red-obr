@@ -1669,6 +1669,101 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
   }
 }
 
+/**
+ * Ultra-fast real-time light & fog updater for dragging tokens / toggling doors.
+ * Uses already-in-memory `allItems`, `data`, and `dpi` with zero extra IPC reads.
+ */
+export async function updateDynamicLightsFast(
+  allItems: Item[],
+  data: RedSuiteRoomData,
+  dpi: number
+): Promise<void> {
+  if (!OBR.isAvailable) return;
+  try {
+    const blockingSegments = extractBlockingSegments(allItems, WALL_META_KEY);
+    const tokenMap = new Map<string, Item>();
+    const fixedCores = new Map<
+      string,
+      { item: Item; radiusMeters: number; mode: LightMode }
+    >();
+    const lightPathItems: Item[] = [];
+
+    for (const item of allItems) {
+      if (isImage(item)) {
+        tokenMap.set(item.id, item);
+      }
+      if (item.metadata?.[FIXED_LIGHT_PART_KEY] === "core") {
+        const meta = item.metadata?.[FIXED_LIGHT_META_KEY] as
+          | { radiusMeters?: number; mode?: LightMode }
+          | undefined;
+        fixedCores.set(item.id, {
+          item,
+          radiusMeters: meta?.radiusMeters || 12,
+          mode: meta?.mode || "normal",
+        });
+      }
+      const part = item.metadata?.[OVERLAY_PART_KEY];
+      if (
+        part === "light-aura-path" ||
+        part === "light-fog-path" ||
+        part === "fixed-light-aura" ||
+        part === "fixed-light-fog"
+      ) {
+        lightPathItems.push(item);
+      }
+    }
+
+    if (lightPathItems.length === 0) return;
+
+    const updates = new Map<string, { commands: PathCommand[]; position: Vector2 }>();
+
+    for (const ov of lightPathItems) {
+      const ownerId = String(ov.metadata?.[OVERLAY_META_KEY] || "");
+      const part = String(ov.metadata?.[OVERLAY_PART_KEY] || "");
+
+      if (part === "light-aura-path" || part === "light-fog-path") {
+        const token = tokenMap.get(ownerId);
+        const cfg = data.tokenLights?.[ownerId];
+        if (!token || !cfg?.enabled) continue;
+        const radiusPx = Math.round(((cfg.radiusMeters || 12) / 2) * dpi);
+        const commands = computeVisibilityPathCommands(
+          token.position,
+          radiusPx,
+          blockingSegments
+        );
+        if (commands.length >= 3) {
+          updates.set(ov.id, { commands, position: token.position });
+        }
+      } else if (part === "fixed-light-aura" || part === "fixed-light-fog") {
+        const core = fixedCores.get(ownerId);
+        if (!core) continue;
+        const radiusPx = Math.round((core.radiusMeters / 2) * dpi);
+        const commands = computeVisibilityPathCommands(
+          core.item.position,
+          radiusPx,
+          blockingSegments
+        );
+        if (commands.length >= 3) {
+          updates.set(ov.id, { commands, position: core.item.position });
+        }
+      }
+    }
+
+    if (updates.size === 0) return;
+
+    await OBR.scene.items.updateItems(Array.from(updates.keys()), (items) => {
+      for (const item of items) {
+        const up = updates.get(item.id);
+        if (!up) continue;
+        (item as any).commands = up.commands;
+        item.position = up.position;
+      }
+    });
+  } catch {
+    // ignore transient drag frame errors
+  }
+}
+
 export function buildCombatantFromCharacter(
   char: RedCharacter,
   token?: SceneTokenInfo,

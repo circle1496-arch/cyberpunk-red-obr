@@ -1,4 +1,4 @@
-import OBR, { buildCurve, buildText, Vector2, ViewportTransform } from "@owlbear-rodeo/sdk";
+import OBR, { buildCurve, buildText, isImage, Item, Vector2, ViewportTransform } from "@owlbear-rodeo/sdk";
 import {
   addWallOrDoorSegment,
   buildCombatantFromCharacter,
@@ -35,11 +35,16 @@ import {
   toggleDoorItem,
   toggleNearestDoorAt,
   TransitionPayload,
+  updateDynamicLightsFast,
   WALL_META_KEY,
 } from "./services/obrBridge";
 import { DiceRollRecord, RedSuiteRoomData, SceneTokenInfo } from "./types/red";
 import { rollRedInitiative, sortCombatants } from "./utils/redRules";
-import { WallMetadata } from "./utils/visibility2d";
+import {
+  clampMovementAgainstWalls,
+  extractBlockingSegments,
+  WallMetadata,
+} from "./utils/visibility2d";
 
 /**
  * Persistent background worker for Cyberpunk RED Suite v3.0:
@@ -645,14 +650,24 @@ async function registerContextMenus() {
 }
 
 OBR.onReady(async () => {
-  const initialData = await loadRoomData();
+  let cachedRoomData = await loadRoomData();
+  let cachedDpi = 150;
+  const myPlayerId = OBR.player.id;
+
+  try {
+    if (await OBR.scene.isReady()) {
+      cachedDpi = await OBR.scene.grid.getDpi();
+    }
+  } catch {
+    cachedDpi = 150;
+  }
 
   // Auto-open Top Initiative HUD, Bottom-Left Quick Dock, and Top-Right Quick Search
   await openInitiativeHud();
   await openQuickDock();
   await openQuickSearch();
-  await syncTokenOverlaysOnScene(initialData);
-  syncAudioPlayback(initialData);
+  await syncTokenOverlaysOnScene(cachedRoomData);
+  syncAudioPlayback(cachedRoomData);
 
   await registerRightToolbarTools();
   await registerContextMenus();
@@ -660,53 +675,124 @@ OBR.onReady(async () => {
   OBR.room.onMetadataChange((meta) => {
     const incoming = meta[ROOM_META_KEY] as RedSuiteRoomData | undefined;
     if (incoming) {
+      cachedRoomData = incoming;
       syncAudioPlayback(incoming);
     }
   });
 
   OBR.scene.onReadyChange(async (ready) => {
     if (ready) {
-      const latest = await loadRoomData();
-      await syncTokenOverlaysOnScene(latest);
+      try {
+        cachedDpi = await OBR.scene.grid.getDpi();
+      } catch {
+        cachedDpi = 150;
+      }
+      cachedRoomData = await loadRoomData();
+      await syncTokenOverlaysOnScene(cachedRoomData);
     }
   });
 
-  // Real-time 2D raycast recalculation when tokens with lights, fixed lights, or walls/doors move
-  let lightSyncTimer: number | null = null;
+  // --- Real-time Lit-Token Wall Collision + Zero-Delay 2D Raycasted Light Sync ---
+  const lastValidPosMap = new Map<string, Vector2>();
+  let lightInFlight = false;
+  let pendingLightItems: Item[] | null = null;
   let lastGeometrySig = "";
 
+  const flushFastLightUpdate = async () => {
+    if (lightInFlight || !pendingLightItems) return;
+    lightInFlight = true;
+    const snapshot = pendingLightItems;
+    pendingLightItems = null;
+    try {
+      await updateDynamicLightsFast(snapshot, cachedRoomData, cachedDpi);
+    } finally {
+      lightInFlight = false;
+      if (pendingLightItems) {
+        flushFastLightUpdate();
+      }
+    }
+  };
+
   OBR.scene.items.onChange((items) => {
-    // Build lightweight signature of only walls/doors/fixed-lights/character tokens (ignore our own overlays)
+    const blockingSegments = extractBlockingSegments(items, WALL_META_KEY);
+    const tokenLights = cachedRoomData.tokenLights || {};
+
+    // 1. Enforce Wall & Closed-Door Collision ONLY for tokens with Personal Light enabled
+    const blockedUpdates = new Map<string, Vector2>();
     const parts: string[] = [];
+
     for (const item of items) {
       if (item.metadata?.[OVERLAY_META_KEY]) continue;
+
+      if (isImage(item) && item.layer === "CHARACTER" && tokenLights[item.id]?.enabled) {
+        const prev = lastValidPosMap.get(item.id);
+        if (prev) {
+          const moved = Math.hypot(item.position.x - prev.x, item.position.y - prev.y);
+          if (moved > 0.5) {
+            if (item.lastModifiedUserId === myPlayerId && blockingSegments.length > 0) {
+              const res = clampMovementAgainstWalls(prev, item.position, blockingSegments, 8);
+              if (res.blocked) {
+                lastValidPosMap.set(item.id, res.position);
+                blockedUpdates.set(item.id, res.position);
+              } else {
+                lastValidPosMap.set(item.id, item.position);
+              }
+            } else {
+              lastValidPosMap.set(item.id, item.position);
+            }
+          }
+        } else {
+          lastValidPosMap.set(item.id, item.position);
+        }
+      }
+
       if (
-        item.layer === "CHARACTER" ||
+        (item.layer === "CHARACTER" && tokenLights[item.id]?.enabled) ||
         item.metadata?.[WALL_META_KEY] ||
         item.metadata?.[FIXED_LIGHT_META_KEY]
       ) {
         const wMeta = item.metadata?.[WALL_META_KEY] as WallMetadata | undefined;
+        const pos = blockedUpdates.get(item.id) || item.position;
         parts.push(
-          `${item.id}:${Math.round(item.position.x)},${Math.round(item.position.y)},${
+          `${item.id}:${Math.round(pos.x)},${Math.round(pos.y)},${
             wMeta?.open ? 1 : 0
           },${item.visible ? 1 : 0}`
         );
       }
     }
+
+    if (blockedUpdates.size > 0) {
+      OBR.scene.items
+        .updateItems(Array.from(blockedUpdates.keys()), (toClamp) => {
+          for (const tok of toClamp) {
+            const safePos = blockedUpdates.get(tok.id);
+            if (safePos) tok.position = safePos;
+          }
+        })
+        .catch(() => {});
+    }
+
+    // 2. Zero-delay leading-edge real-time light & fog recalculation
     const sig = parts.join("|");
     if (sig === lastGeometrySig) return;
     lastGeometrySig = sig;
 
-    if (lightSyncTimer) window.clearTimeout(lightSyncTimer);
-    lightSyncTimer = window.setTimeout(async () => {
-      const latest = await loadRoomData();
-      const hasAnyLight =
-        Object.values(latest.tokenLights || {}).some((l) => l?.enabled) ||
-        items.some((i) => Boolean(i.metadata?.[FIXED_LIGHT_META_KEY]));
-      if (hasAnyLight) {
-        await syncTokenOverlaysOnScene(latest);
-      }
-    }, 95);
+    const hasAnyLight =
+      Object.values(tokenLights).some((l) => l?.enabled) ||
+      items.some((i) => Boolean(i.metadata?.[FIXED_LIGHT_META_KEY]));
+    if (!hasAnyLight) return;
+
+    // Pass clamped positions into the light calculation snapshot so light stops at wall too
+    const effectiveItems =
+      blockedUpdates.size > 0
+        ? items.map((it) => {
+            const safePos = blockedUpdates.get(it.id);
+            return safePos ? { ...it, position: safePos } : it;
+          })
+        : items;
+
+    pendingLightItems = effectiveItems;
+    flushFastLightUpdate();
   });
 
   OBR.broadcast.onMessage(CHANNEL_VIEWPORT_SYNC, async (event) => {
