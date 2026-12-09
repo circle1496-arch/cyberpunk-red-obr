@@ -1,8 +1,8 @@
 import OBR, { isImage, ViewportTransform } from "@owlbear-rodeo/sdk";
 import {
+  appendDiceLogLocal,
   buildCombatantFromCharacter,
   CHANNEL_DICE_ROLL,
-  CHANNEL_LOCAL_AUDIO,
   CHANNEL_TRANSITION,
   CHANNEL_VIEWPORT_SYNC,
   clearTacticalTemplatesOnMap,
@@ -11,8 +11,10 @@ import {
   CONTEXT_MENU_ID,
   CONTEXT_MENU_SHEET_ID,
   CONTEXT_MENU_STATUS_ID,
-  getLocalAudioPrefs,
+  getStorageRoomId,
   getUniqueCombatantName,
+  loadCharactersLocal,
+  loadDiceLogLocal,
   loadRoomData,
   notifyUser,
   openInitiativeHud,
@@ -22,47 +24,21 @@ import {
   openWorkbenchPanel,
   placeTacticalTemplateOnMap,
   PLUGIN_ID,
-  ROOM_META_KEY,
-  saveRoomData,
   showLocalTransitionOverlay,
   syncTokenOverlaysOnScene,
   TransitionPayload,
+  updateRoomSyncData,
 } from "./services/obrBridge";
 import { DiceRollRecord, RedSuiteRoomData, SceneTokenInfo } from "./types/red";
 import { rollRedInitiative, sortCombatants } from "./utils/redRules";
 
 /**
- * Persistent background worker for Cyberpunk RED Suite v3.4:
+ * Persistent background worker for Cyberpunk RED Suite v3.6:
  * 1. Auto-opens Top Initiative HUD, Bottom-Left Quick Dock, and Top-Right Quick Search
  * 2. Registers Right-Side Toolbar Tool: Tactical AoE Templates (Grenade / Shotgun / Smoke)
- * 3. Registers Right-Click Menus for Tokens (Combat, Quick Damage, Quick Status, Open Sheet)
- * 4. Handles GM Viewport Sync, 6 RED Transitions, Dice Broadcasts & Shared Background Music
+ * 3. Registers Right-Click Menus for Tokens (Combat, Quick Damage, Quick Status, HP Bar, Open Sheet)
+ * 4. Handles GM Viewport Sync, 6 RED Transitions & Dice Broadcasts
  */
-const audioEl = new Audio();
-audioEl.crossOrigin = "anonymous";
-let currentLoadedUrl = "";
-
-function syncAudioPlayback(data: RedSuiteRoomData) {
-  const { music } = data;
-  const prefs = getLocalAudioPrefs();
-  audioEl.volume = prefs.muted ? 0 : prefs.volume;
-  audioEl.loop = music.loop;
-
-  const track = music.tracks.find((t) => t.id === music.currentTrackId);
-  if (!track || !music.isPlaying) {
-    if (!audioEl.paused) audioEl.pause();
-    return;
-  }
-
-  if (currentLoadedUrl !== track.url) {
-    currentLoadedUrl = track.url;
-    audioEl.src = track.url;
-  }
-
-  if (audioEl.paused) {
-    audioEl.play().catch(() => {});
-  }
-}
 
 async function registerRightToolbarTools() {
   const base = import.meta.env.BASE_URL;
@@ -167,69 +143,89 @@ async function registerContextMenus() {
         );
         if (!items.length) return;
 
-        const prev = await loadRoomData();
-        let combatants = [...prev.combat.combatants];
-        const existingTokenIds = new Set(
-          combatants.map((c) => c.tokenId).filter(Boolean)
-        );
+        try {
+          const roomId = getStorageRoomId();
+          const characters = loadCharactersLocal(roomId);
 
-        // Smart batch behavior:
-        // If ANY selected token is not yet in combat -> add all missing selected tokens
-        // (treating every distinct token.id as a separate combatant even if names are identical).
-        const missing = items.filter((item) => !existingTokenIds.has(item.id));
-
-        if (missing.length > 0) {
-          for (const item of missing) {
-            const linkedCharId = prev.tokenLinks[item.id];
-            const char = prev.characters.find((c) => c.id === linkedCharId);
-            const img = item as any;
-            const rawName = img.text?.plainText?.trim() || item.name || "未命名 Token";
-            const uniqueName = getUniqueCombatantName(
-              rawName,
-              combatants.map((c) => c.name)
+          const savedSync = await updateRoomSyncData((prev) => {
+            let combatants = [...prev.combat.combatants];
+            const existingTokenIds = new Set(
+              combatants.map((c) => c.tokenId).filter(Boolean)
             );
-            const tokenInfo: SceneTokenInfo = {
-              id: item.id,
-              name: uniqueName,
-              imageUrl: img.image?.url,
-              visible: item.visible,
-              layer: item.layer,
-            };
-            if (char) {
-              const rolled = rollRedInitiative(char.stats.REF);
-              combatants.push(buildCombatantFromCharacter(char, tokenInfo, rolled));
-            } else {
-              const rolled = rollRedInitiative(6);
-              combatants.push({
-                id: item.id,
-                tokenId: item.id,
-                name: uniqueName,
-                avatarUrl: tokenInfo.imageUrl,
-                ref: 6,
-                roll: rolled.roll,
-                initiative: rolled.total,
-                currentHp: 35,
-                maxHp: 35,
-                headSp: 11,
-                headMaxSp: 11,
-                bodySp: 11,
-                bodyMaxSp: 11,
-                hidden: !item.visible,
-                isNpc: false,
-              });
-            }
-          }
-        } else {
-          const selectedIds = new Set(items.map((i) => i.id));
-          combatants = combatants.filter((c) => !c.tokenId || !selectedIds.has(c.tokenId));
-        }
 
-        const next: RedSuiteRoomData = {
-          ...prev,
-          combat: { ...prev.combat, combatants: sortCombatants(combatants) },
-        };
-        await saveRoomData(next);
-        await syncTokenOverlaysOnScene(next);
+            // Smart batch behavior:
+            // If ANY selected token is not yet in combat -> add all missing selected tokens
+            // (treating every distinct token.id as a separate combatant even if names are identical).
+            const missing = items.filter((item) => !existingTokenIds.has(item.id));
+
+            if (missing.length > 0) {
+              for (const item of missing) {
+                const linkedCharId = prev.tokenLinks[item.id];
+                const char = characters.find((c) => c.id === linkedCharId);
+                const img = item as any;
+                const rawName = img.text?.plainText?.trim() || item.name || "未命名 Token";
+                const uniqueName = getUniqueCombatantName(
+                  rawName,
+                  combatants.map((c) => c.name)
+                );
+                const tokenInfo: SceneTokenInfo = {
+                  id: item.id,
+                  name: uniqueName,
+                  imageUrl: img.image?.url,
+                  visible: item.visible,
+                  layer: item.layer,
+                };
+                if (char) {
+                  const rolled = rollRedInitiative(char.stats.REF);
+                  combatants.push(buildCombatantFromCharacter(char, tokenInfo, rolled));
+                } else {
+                  const rolled = rollRedInitiative(6);
+                  combatants.push({
+                    id: item.id,
+                    tokenId: item.id,
+                    name: uniqueName,
+                    ref: 6,
+                    roll: rolled.roll,
+                    initiative: rolled.total,
+                    currentHp: 35,
+                    maxHp: 35,
+                    headSp: 11,
+                    headMaxSp: 11,
+                    bodySp: 11,
+                    bodyMaxSp: 11,
+                    hidden: !item.visible,
+                    isNpc: false,
+                  });
+                }
+              }
+            } else {
+              const selectedIds = new Set(items.map((i) => i.id));
+              combatants = combatants.filter((c) => !c.tokenId || !selectedIds.has(c.tokenId));
+            }
+
+            const sorted = sortCombatants(combatants);
+            const nextTurnIndex =
+              sorted.length === 0 ? 0 : Math.min(prev.combat.turnIndex, sorted.length - 1);
+
+            return {
+              ...prev,
+              combat: {
+                ...prev.combat,
+                turnIndex: nextTurnIndex,
+                combatants: sorted,
+              },
+            };
+          });
+
+          const fullData: RedSuiteRoomData = {
+            ...savedSync,
+            characters,
+            diceLog: loadDiceLogLocal(roomId),
+          };
+          await syncTokenOverlaysOnScene(fullData);
+        } catch (err) {
+          console.error("[RED Background] Toggle combat failed:", err);
+        }
       },
     });
 
@@ -276,39 +272,41 @@ async function registerContextMenus() {
       ],
       onClick: async (context) => {
         if (!context.items.length) return;
-        const prev = await loadRoomData();
-        const hiddenSet = new Set(prev.settings.hiddenBarTokenIds || []);
-        let shownCount = 0;
-        let hiddenCount = 0;
+        try {
+          const roomId = getStorageRoomId();
+          const characters = loadCharactersLocal(roomId);
+          const savedSync = await updateRoomSyncData((prev) => {
+            const hiddenSet = new Set(prev.settings.hiddenBarTokenIds || []);
+            let shownCount = 0;
 
-        for (const item of context.items) {
-          if (hiddenSet.has(item.id)) {
-            hiddenSet.delete(item.id);
-            shownCount++;
-          } else {
-            hiddenSet.add(item.id);
-            hiddenCount++;
-          }
+            for (const item of context.items) {
+              if (hiddenSet.has(item.id)) {
+                hiddenSet.delete(item.id);
+                shownCount++;
+              } else {
+                hiddenSet.add(item.id);
+              }
+            }
+
+            return {
+              ...prev,
+              settings: {
+                ...prev.settings,
+                showTokenHealthBar: shownCount > 0 ? true : prev.settings.showTokenHealthBar,
+                hiddenBarTokenIds: Array.from(hiddenSet),
+              },
+            };
+          });
+
+          const fullData: RedSuiteRoomData = {
+            ...savedSync,
+            characters,
+            diceLog: loadDiceLogLocal(roomId),
+          };
+          await syncTokenOverlaysOnScene(fullData);
+        } catch (err) {
+          console.error("[RED Background] Toggle HP bar failed:", err);
         }
-
-        const next: RedSuiteRoomData = {
-          ...prev,
-          settings: {
-            ...prev.settings,
-            showTokenHealthBar: shownCount > 0 ? true : prev.settings.showTokenHealthBar,
-            hiddenBarTokenIds: Array.from(hiddenSet),
-          },
-        };
-        await saveRoomData(next);
-        await syncTokenOverlaysOnScene(next);
-        await notifyUser(
-          shownCount > 0 && hiddenCount === 0
-            ? "已显示选中 Token 的血条"
-            : hiddenCount > 0 && shownCount === 0
-            ? "已隐藏选中 Token 的血条"
-            : "已切换选中 Token 的血条显示状态",
-          "INFO"
-        );
       },
     });
 
@@ -341,17 +339,9 @@ OBR.onReady(async () => {
   await openQuickDock();
   await openQuickSearch();
   await syncTokenOverlaysOnScene(initialData);
-  syncAudioPlayback(initialData);
 
   await registerRightToolbarTools();
   await registerContextMenus();
-
-  OBR.room.onMetadataChange((meta) => {
-    const incoming = meta[ROOM_META_KEY] as RedSuiteRoomData | undefined;
-    if (incoming) {
-      syncAudioPlayback(incoming);
-    }
-  });
 
   OBR.scene.onReadyChange(async (ready) => {
     if (ready) {
@@ -378,18 +368,10 @@ OBR.onReady(async () => {
     }
   });
 
-  OBR.broadcast.onMessage(CHANNEL_LOCAL_AUDIO, async (event) => {
-    const prefs = event.data as { volume: number; muted: boolean };
-    if (prefs) {
-      audioEl.volume = prefs.muted ? 0 : prefs.volume;
-      const latest = await loadRoomData();
-      syncAudioPlayback(latest);
-    }
-  });
-
   OBR.broadcast.onMessage(CHANNEL_DICE_ROLL, async (event) => {
     const rec = event.data as DiceRollRecord;
     if (!rec) return;
+    appendDiceLogLocal(rec, getStorageRoomId());
     const variant =
       rec.critType === "crit_success"
         ? "SUCCESS"

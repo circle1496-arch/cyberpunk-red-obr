@@ -7,11 +7,13 @@ import {
   DiceRollRecord,
   RedCharacter,
   RedSuiteRoomData,
+  RedSuiteRoomSyncData,
   SceneTokenInfo,
   TokenAuraConfig,
   TokenStatusId,
 } from "../types/red";
 import {
+  appendDiceLogLocal,
   applyTimeStopOnScene,
   broadcastDiceRoll,
   buildCombatantFromCharacter,
@@ -19,14 +21,19 @@ import {
   focusTokenOnMap,
   getSceneTokens,
   getSelectedSceneTokens,
+  getStorageRoomId,
   getUniqueCombatantName,
   isObrAvailable,
+  loadCharactersLocal,
   loadRoomData,
-  mergeRoomData,
+  mergeRoomSyncData,
   notifyUser,
   ROOM_META_KEY,
-  saveRoomData,
+  saveCharactersLocal,
+  saveDiceLogLocal,
+  subscribeLocalBus,
   syncTokenOverlaysOnScene,
+  updateRoomSyncData,
 } from "../services/obrBridge";
 import {
   applyRedDamage,
@@ -46,13 +53,60 @@ export function useRedSuite() {
   const dataRef = useRef<RedSuiteRoomData>(data);
   dataRef.current = data;
 
-  const commitData = useCallback(async (updater: (prev: RedSuiteRoomData) => RedSuiteRoomData) => {
-    const next = updater(dataRef.current);
-    dataRef.current = next;
-    setData(next);
-    await saveRoomData(next);
-    await syncTokenOverlaysOnScene(next);
-  }, []);
+  /**
+   * Atomically update shared OBR room sync state (combat / tokenLinks / auras / statuses / settings).
+   * Always merges against latest remote room metadata so concurrent iframes never clobber each other.
+   */
+  const commitSyncData = useCallback(
+    async (
+      updater: (prev: RedSuiteRoomSyncData, latestChars: RedCharacter[]) => RedSuiteRoomSyncData,
+      shouldSyncOverlays = true
+    ): Promise<RedSuiteRoomSyncData | null> => {
+      try {
+        const roomId = getStorageRoomId();
+        const latestChars = loadCharactersLocal(roomId);
+        const savedSync = await updateRoomSyncData((prev) => updater(prev, latestChars));
+        const hydrated: RedSuiteRoomData = {
+          ...savedSync,
+          characters: latestChars,
+          diceLog: dataRef.current.diceLog,
+        };
+        dataRef.current = hydrated;
+        setData(hydrated);
+        if (shouldSyncOverlays) {
+          await syncTokenOverlaysOnScene(hydrated);
+        }
+        return savedSync;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error("[RED Suite] Failed to save room sync data:", err);
+        setLastLog(`同步房间数据失败：${msg}`);
+        return null;
+      }
+    },
+    []
+  );
+
+  /**
+   * Persist GM character roster locally (per OBR room ID) with instant cross-iframe BroadcastChannel sync.
+   * Keeps character sheets completely outside OBR's 16 kB room metadata cap!
+   */
+  const commitCharacters = useCallback(
+    (updater: (prev: RedCharacter[]) => RedCharacter[]): RedCharacter[] => {
+      const roomId = getStorageRoomId();
+      const current = loadCharactersLocal(roomId);
+      const nextChars = updater(current);
+      saveCharactersLocal(nextChars, roomId, true);
+      const hydrated: RedSuiteRoomData = {
+        ...dataRef.current,
+        characters: nextChars,
+      };
+      dataRef.current = hydrated;
+      setData(hydrated);
+      return nextChars;
+    },
+    []
+  );
 
   const refreshTokens = useCallback(async () => {
     const tokens = await getSceneTokens();
@@ -62,24 +116,46 @@ export function useRedSuite() {
   useEffect(() => {
     let cleanupFns: Array<() => void> = [];
 
+    const subscribeLocal = () =>
+      subscribeLocalBus((msg) => {
+        const roomId = getStorageRoomId();
+        if (msg.roomId !== roomId) return;
+        if (msg.type === "characters") {
+          setData((prev) => {
+            const next = { ...prev, characters: msg.characters };
+            dataRef.current = next;
+            return next;
+          });
+        } else if (msg.type === "diceLog") {
+          setData((prev) => {
+            const next = { ...prev, diceLog: msg.diceLog };
+            dataRef.current = next;
+            return next;
+          });
+        } else if (msg.type === "room-sync") {
+          setData((prev) => {
+            const next: RedSuiteRoomData = {
+              ...msg.syncData,
+              characters: prev.characters,
+              diceLog: prev.diceLog,
+            };
+            dataRef.current = next;
+            return next;
+          });
+        }
+      });
+
     const init = async () => {
       if (!isObrAvailable()) {
         setIsObr(false);
         setPlayerRole("GM");
         const initial = await loadRoomData();
+        dataRef.current = initial;
         setData(initial);
         const tokens = await getSceneTokens();
         setSceneTokens(tokens);
         setReady(true);
-        const onLocalSync = (e: Event) => {
-          const detail = (e as CustomEvent<RedSuiteRoomData>).detail;
-          if (detail) {
-            dataRef.current = detail;
-            setData(detail);
-          }
-        };
-        window.addEventListener("red-suite-local-sync", onLocalSync);
-        cleanupFns = [() => window.removeEventListener("red-suite-local-sync", onLocalSync)];
+        cleanupFns = [subscribeLocal()];
         return;
       }
 
@@ -93,14 +169,22 @@ export function useRedSuite() {
           dataRef.current = initial;
           setData(initial);
           await refreshTokens();
-          await syncTokenOverlaysOnScene(initial);
+
+          const unsubLocal = subscribeLocal();
 
           const unsubRoom = OBR.room.onMetadataChange((meta) => {
-            const incoming = meta[ROOM_META_KEY] as Partial<RedSuiteRoomData> | undefined;
+            const incoming = meta[ROOM_META_KEY] as Partial<RedSuiteRoomSyncData> | undefined;
             if (incoming) {
-              const merged = mergeRoomData(incoming);
-              dataRef.current = merged;
-              setData(merged);
+              const syncData = mergeRoomSyncData(incoming);
+              setData((prev) => {
+                const next: RedSuiteRoomData = {
+                  ...syncData,
+                  characters: prev.characters,
+                  diceLog: prev.diceLog,
+                };
+                dataRef.current = next;
+                return next;
+              });
             }
           });
 
@@ -121,7 +205,7 @@ export function useRedSuite() {
             await refreshTokens();
           });
 
-          cleanupFns = [unsubRoom, unsubPlayer, unsubSceneReady, unsubItems];
+          cleanupFns = [unsubLocal, unsubRoom, unsubPlayer, unsubSceneReady, unsubItems];
         } catch (err) {
           console.warn("[RED Suite] OBR init warning:", err);
         } finally {
@@ -135,9 +219,9 @@ export function useRedSuite() {
     return () => {
       cleanupFns.forEach((fn) => fn());
     };
-  }, [commitData, refreshTokens]);
+  }, [refreshTokens]);
 
-  // --- Character Operations ---
+  // --- Character Operations (Local GM Roster + Sync linked PCs in Combat/Overlays) ---
   const upsertCharacter = useCallback(
     async (char: RedCharacter) => {
       const updatedChar = { ...char, updatedAt: Date.now() };
@@ -147,77 +231,98 @@ export function useRedSuite() {
         updatedChar.maxHpOverride
       );
 
-      await commitData((prev) => {
-        const exists = prev.characters.some((c) => c.id === updatedChar.id);
-        const characters = exists
-          ? prev.characters.map((c) => (c.id === updatedChar.id ? updatedChar : c))
-          : [updatedChar, ...prev.characters];
-
-        // Keep linked combatants in sync with character HP / SP / REF
-        const combatants = prev.combat.combatants.map((comb) => {
-          if (comb.characterId !== updatedChar.id) return comb;
-          return {
-            ...comb,
-            ref: updatedChar.stats.REF,
-            currentHp: updatedChar.currentHp,
-            maxHp,
-            headSp: updatedChar.armor.headSp,
-            headMaxSp: updatedChar.armor.headMaxSp,
-            bodySp: updatedChar.armor.bodySp,
-            bodyMaxSp: updatedChar.armor.bodyMaxSp,
-            isNpc: Boolean(updatedChar.isNpc),
-          };
-        });
-
-        return {
-          ...prev,
-          characters,
-          combat: { ...prev.combat, combatants },
-        };
+      const nextChars = commitCharacters((prevChars) => {
+        const exists = prevChars.some((c) => c.id === updatedChar.id);
+        return exists
+          ? prevChars.map((c) => (c.id === updatedChar.id ? updatedChar : c))
+          : [updatedChar, ...prevChars];
       });
+
+      const hasCombatMatch = dataRef.current.combat.combatants.some(
+        (comb) => comb.characterId === updatedChar.id
+      );
+
+      if (hasCombatMatch) {
+        await commitSyncData((prev) => {
+          const combatants = prev.combat.combatants.map((comb) => {
+            if (comb.characterId !== updatedChar.id) return comb;
+            // Don't overwrite individual NPC instance HP in combat when editing NPC template
+            if (comb.isNpc) {
+              return {
+                ...comb,
+                ref: updatedChar.stats.REF,
+                maxHp,
+                headMaxSp: updatedChar.armor.headMaxSp,
+                bodyMaxSp: updatedChar.armor.bodyMaxSp,
+              };
+            }
+            return {
+              ...comb,
+              ref: updatedChar.stats.REF,
+              currentHp: updatedChar.currentHp,
+              maxHp,
+              headSp: updatedChar.armor.headSp,
+              headMaxSp: updatedChar.armor.headMaxSp,
+              bodySp: updatedChar.armor.bodySp,
+              bodyMaxSp: updatedChar.armor.bodyMaxSp,
+              isNpc: Boolean(updatedChar.isNpc),
+            };
+          });
+          return { ...prev, combat: { ...prev.combat, combatants } };
+        });
+      } else {
+        await syncTokenOverlaysOnScene({
+          ...dataRef.current,
+          characters: nextChars,
+        });
+      }
     },
-    [commitData]
+    [commitCharacters, commitSyncData]
   );
 
   const deleteCharacter = useCallback(
     async (charId: string) => {
-      await commitData((prev) => {
-        const nextLinks = { ...prev.tokenLinks };
-        for (const [tid, cid] of Object.entries(nextLinks)) {
-          if (cid === charId) delete nextLinks[tid];
-        }
-        return {
-          ...prev,
-          characters: prev.characters.filter((c) => c.id !== charId),
-          tokenLinks: nextLinks,
-          combat: {
-            ...prev.combat,
-            combatants: prev.combat.combatants.map((c) =>
-              c.characterId === charId ? { ...c, characterId: undefined } : c
-            ),
-          },
-        };
-      });
+      commitCharacters((prevChars) => prevChars.filter((c) => c.id !== charId));
+
+      const hasLinkOrComb =
+        Object.values(dataRef.current.tokenLinks).includes(charId) ||
+        dataRef.current.combat.combatants.some((c) => c.characterId === charId);
+
+      if (hasLinkOrComb) {
+        await commitSyncData((prev) => {
+          const nextLinks = { ...prev.tokenLinks };
+          for (const [tid, cid] of Object.entries(nextLinks)) {
+            if (cid === charId) delete nextLinks[tid];
+          }
+          return {
+            ...prev,
+            tokenLinks: nextLinks,
+            combat: {
+              ...prev.combat,
+              combatants: prev.combat.combatants.map((c) =>
+                c.characterId === charId ? { ...c, characterId: undefined } : c
+              ),
+            },
+          };
+        });
+      }
     },
-    [commitData]
+    [commitCharacters, commitSyncData]
   );
 
   const importCharacters = useCallback(
     async (incoming: RedCharacter[]) => {
-      await commitData((prev) => ({
-        ...prev,
-        characters: [...incoming, ...prev.characters],
-      }));
+      commitCharacters((prevChars) => [...incoming, ...prevChars]);
       setLastLog(`成功导入 ${incoming.length} 张赛博朋克红角色卡`);
       await notifyUser(`成功导入 ${incoming.length} 张角色卡`, "SUCCESS");
     },
-    [commitData]
+    [commitCharacters]
   );
 
   // --- Token Link Operations ---
   const linkTokenToCharacter = useCallback(
     async (tokenId: string, characterId: string | null) => {
-      await commitData((prev) => {
+      await commitSyncData((prev, latestChars) => {
         const tokenLinks = { ...prev.tokenLinks };
         if (characterId) {
           tokenLinks[tokenId] = characterId;
@@ -225,9 +330,8 @@ export function useRedSuite() {
           delete tokenLinks[tokenId];
         }
 
-        // Also update combatant if this token is already in combat
         const char = characterId
-          ? prev.characters.find((c) => c.id === characterId)
+          ? latestChars.find((c) => c.id === characterId)
           : undefined;
 
         const combatants = prev.combat.combatants.map((comb) => {
@@ -255,7 +359,7 @@ export function useRedSuite() {
         };
       });
     },
-    [commitData]
+    [commitSyncData]
   );
 
   // --- Combat & Initiative Operations (1d10 + REF simplified) ---
@@ -268,7 +372,7 @@ export function useRedSuite() {
     }
 
     let addedCount = 0;
-    await commitData((prev) => {
+    const saved = await commitSyncData((prev, latestChars) => {
       const existingTokenIds = new Set(
         prev.combat.combatants.map((c) => c.tokenId).filter(Boolean)
       );
@@ -277,7 +381,7 @@ export function useRedSuite() {
       for (const tok of selected) {
         if (existingTokenIds.has(tok.id)) continue;
         const charId = prev.tokenLinks[tok.id];
-        const char = prev.characters.find((c) => c.id === charId);
+        const char = latestChars.find((c) => c.id === charId);
         const uniqueName = getUniqueCombatantName(
           tok.name,
           nextCombatants.map((c) => c.name)
@@ -292,7 +396,6 @@ export function useRedSuite() {
             id: tok.id,
             tokenId: tok.id,
             name: uniqueName,
-            avatarUrl: tok.imageUrl,
             ref: 6,
             roll: rolled.roll,
             initiative: rolled.total,
@@ -319,19 +422,89 @@ export function useRedSuite() {
       };
     });
 
+    if (!saved) return;
     if (addedCount > 0) {
       setLastLog(`已将 ${addedCount} 个地图 Token 加入战斗并投掷 1d10+REF 先攻`);
     } else {
       setLastLog("选中的 Token 已在战斗列表中");
     }
-  }, [commitData]);
+  }, [commitSyncData]);
+
+  /**
+   * Add a specific map Token (whether linked to a character sheet or unbound) into combat.
+   * If already in combat, re-rolls its 1d10+REF initiative in place.
+   */
+  const addTokenToCombat = useCallback(
+    async (tok: SceneTokenInfo) => {
+      let actionLabel = "加入战斗";
+      const saved = await commitSyncData((prev, latestChars) => {
+        const charId = prev.tokenLinks[tok.id];
+        const char = latestChars.find((c) => c.id === charId);
+        const existing = prev.combat.combatants.find((c) => c.tokenId === tok.id);
+
+        if (existing) {
+          actionLabel = "重投先攻";
+          const ref = char ? char.stats.REF : existing.ref;
+          const rolled = rollRedInitiative(ref);
+          const updated = prev.combat.combatants.map((c) =>
+            c.id === existing.id
+              ? { ...c, ref, roll: rolled.roll, initiative: rolled.total }
+              : c
+          );
+          return {
+            ...prev,
+            combat: { ...prev.combat, combatants: sortCombatants(updated) },
+          };
+        }
+
+        const uniqueName = getUniqueCombatantName(
+          tok.name,
+          prev.combat.combatants.map((c) => c.name)
+        );
+        const namedTok = { ...tok, name: uniqueName };
+        const nextComb: Combatant = char
+          ? buildCombatantFromCharacter(char, namedTok, rollRedInitiative(char.stats.REF))
+          : (() => {
+              const rolled = rollRedInitiative(6);
+              return {
+                id: tok.id,
+                tokenId: tok.id,
+                name: uniqueName,
+                ref: 6,
+                roll: rolled.roll,
+                initiative: rolled.total,
+                currentHp: 35,
+                maxHp: 35,
+                headSp: 11,
+                headMaxSp: 11,
+                bodySp: 11,
+                bodyMaxSp: 11,
+                hidden: !tok.visible,
+                isNpc: false,
+              };
+            })();
+
+        return {
+          ...prev,
+          combat: {
+            ...prev.combat,
+            combatants: sortCombatants([...prev.combat.combatants, nextComb]),
+          },
+        };
+      });
+
+      if (saved) {
+        setLastLog(`${tok.name} 已${actionLabel} (1d10 + REF)`);
+      }
+    },
+    [commitSyncData]
+  );
 
   const addCharacterToCombat = useCallback(
     async (char: RedCharacter, specificToken?: SceneTokenInfo) => {
-      await commitData((prev) => {
+      const saved = await commitSyncData((prev) => {
         let token = specificToken;
         if (!token) {
-          // Prefer a linked token not yet in combat; otherwise don't overwrite an already-added token
           const existingTokenIds = new Set(
             prev.combat.combatants.map((c) => c.tokenId).filter(Boolean)
           );
@@ -345,9 +518,12 @@ export function useRedSuite() {
         }
 
         const rolled = rollRedInitiative(char.stats.REF);
+        const otherCombatants = token
+          ? prev.combat.combatants.filter((c) => c.tokenId !== token!.id)
+          : prev.combat.combatants;
         const uniqueName = getUniqueCombatantName(
           token ? token.name : char.handle,
-          prev.combat.combatants.map((c) => c.name)
+          otherCombatants.map((c) => c.name)
         );
         const comb = buildCombatantFromCharacter(
           char,
@@ -355,27 +531,27 @@ export function useRedSuite() {
           rolled
         );
         if (!token) comb.name = uniqueName;
-        const filtered = token
-          ? prev.combat.combatants.filter((c) => c.tokenId !== token!.id)
-          : prev.combat.combatants;
 
         return {
           ...prev,
           combat: {
             ...prev.combat,
-            combatants: sortCombatants([...filtered, comb]),
+            combatants: sortCombatants([...otherCombatants, comb]),
           },
         };
       });
-      setLastLog(`${specificToken?.name || char.handle} 加入战斗 (1d10 + REF ${char.stats.REF})`);
+
+      if (saved) {
+        setLastLog(`${specificToken?.name || char.handle} 加入战斗 (1d10 + REF ${char.stats.REF})`);
+      }
     },
-    [commitData, sceneTokens]
+    [commitSyncData, sceneTokens]
   );
 
   const addAllCharactersToCombat = useCallback(
     async (chars: RedCharacter[]) => {
       if (chars.length === 0) return;
-      await commitData((prev) => {
+      const saved = await commitSyncData((prev) => {
         const nextCombatants = [...prev.combat.combatants];
         const existingCharIds = new Set(
           nextCombatants.map((c) => c.characterId).filter(Boolean)
@@ -393,7 +569,17 @@ export function useRedSuite() {
             ? sceneTokens.find((t) => t.id === linkedTid)
             : undefined;
           const rolled = rollRedInitiative(char.stats.REF);
-          nextCombatants.push(buildCombatantFromCharacter(char, tok, rolled));
+          const uniqueName = getUniqueCombatantName(
+            tok ? tok.name : char.handle,
+            nextCombatants.map((c) => c.name)
+          );
+          const comb = buildCombatantFromCharacter(
+            char,
+            tok ? { ...tok, name: uniqueName } : undefined,
+            rolled
+          );
+          if (!tok) comb.name = uniqueName;
+          nextCombatants.push(comb);
           existingCharIds.add(char.id);
           if (tok) existingTokenIds.add(tok.id);
         }
@@ -406,15 +592,19 @@ export function useRedSuite() {
           },
         };
       });
-      setLastLog(`已批量将 ${chars.length} 名角色加入顶部先攻栏`);
+
+      if (saved) {
+        setLastLog(`已批量将 ${chars.length} 名角色加入顶部先攻栏`);
+      }
     },
-    [commitData, sceneTokens]
+    [commitSyncData, sceneTokens]
   );
 
   const addAllSceneTokensToCombat = useCallback(async () => {
     const tokens = await getSceneTokens();
     if (tokens.length === 0) return;
-    await commitData((prev) => {
+    let addedCount = 0;
+    const saved = await commitSyncData((prev, latestChars) => {
       const existingTokenIds = new Set(
         prev.combat.combatants.map((c) => c.tokenId).filter(Boolean)
       );
@@ -422,7 +612,7 @@ export function useRedSuite() {
       for (const tok of tokens) {
         if (existingTokenIds.has(tok.id)) continue;
         const charId = prev.tokenLinks[tok.id];
-        const char = prev.characters.find((c) => c.id === charId);
+        const char = latestChars.find((c) => c.id === charId);
         const uniqueName = getUniqueCombatantName(
           tok.name,
           nextCombatants.map((c) => c.name)
@@ -437,7 +627,6 @@ export function useRedSuite() {
             id: tok.id,
             tokenId: tok.id,
             name: uniqueName,
-            avatarUrl: tok.imageUrl,
             ref: 6,
             roll: rolled.roll,
             initiative: rolled.total,
@@ -452,17 +641,24 @@ export function useRedSuite() {
           });
         }
         existingTokenIds.add(tok.id);
+        addedCount++;
       }
       return {
         ...prev,
         combat: { ...prev.combat, combatants: sortCombatants(nextCombatants) },
       };
     });
-    setLastLog(`已将场景全部 ${tokens.length} 个 Token 加入顶部先攻栏`);
-  }, [commitData]);
+    if (saved) {
+      setLastLog(
+        addedCount > 0
+          ? `已将 ${addedCount} 个场景 Token 加入顶部先攻栏`
+          : "场景全部 Token 均已在先攻栏中"
+      );
+    }
+  }, [commitSyncData]);
 
   const rollAllInitiatives = useCallback(async () => {
-    await commitData((prev) => {
+    const saved = await commitSyncData((prev) => {
       const rolled = prev.combat.combatants.map((c) => {
         const res = rollRedInitiative(c.ref);
         return {
@@ -480,14 +676,15 @@ export function useRedSuite() {
         },
       };
     });
-    setLastLog("已为全员重新投掷赛博朋克红先攻 (1d10 + REF)");
-    await notifyUser("全员自动先攻 (1d10+REF) 已更新", "INFO");
-  }, [commitData]);
+    if (saved) {
+      setLastLog("已为全员重新投掷赛博朋克红先攻 (1d10 + REF)");
+    }
+  }, [commitSyncData]);
 
   const rollSingleInitiative = useCallback(
     async (combatantId: string) => {
       let summary = "";
-      await commitData((prev) => {
+      const saved = await commitSyncData((prev) => {
         const next = prev.combat.combatants.map((c) => {
           if (c.id !== combatantId) return c;
           const res = rollRedInitiative(c.ref);
@@ -499,25 +696,27 @@ export function useRedSuite() {
           combat: { ...prev.combat, combatants: sortCombatants(next) },
         };
       });
-      if (summary) setLastLog(summary);
+      if (saved && summary) setLastLog(summary);
     },
-    [commitData]
+    [commitSyncData]
   );
 
   const updateCombatant = useCallback(
     async (combatantId: string, patch: Partial<Combatant>, resort = false) => {
-      await commitData((prev) => {
+      let updatedPc: Combatant | undefined;
+
+      const saved = await commitSyncData((prev) => {
         const activeId = prev.combat.active
           ? prev.combat.combatants[prev.combat.turnIndex]?.id
           : undefined;
-        let updatedCharId: string | undefined;
-        let updatedComb: Combatant | undefined;
 
         let combatants = prev.combat.combatants.map((c) => {
           if (c.id !== combatantId) return c;
-          updatedComb = { ...c, ...patch };
-          updatedCharId = updatedComb.characterId;
-          return updatedComb;
+          const nextC = { ...c, ...patch };
+          if (nextC.characterId && !nextC.isNpc) {
+            updatedPc = nextC;
+          }
+          return nextC;
         });
 
         if (resort) {
@@ -528,12 +727,18 @@ export function useRedSuite() {
           ? Math.max(0, combatants.findIndex((c) => c.id === activeId))
           : prev.combat.turnIndex;
 
-        // Sync HP / SP / REF back to linked Character Sheet (only for PCs so duplicate NPC tokens keep independent HP!)
-        let characters = prev.characters;
-        if (updatedCharId && updatedComb && !updatedComb.isNpc) {
-          const u = updatedComb;
-          characters = prev.characters.map((ch) => {
-            if (ch.id !== updatedCharId) return ch;
+        return {
+          ...prev,
+          combat: { ...prev.combat, turnIndex: nextTurnIndex, combatants },
+        };
+      });
+
+      // Sync HP / SP / REF back to linked local PC Character Sheet (only PCs so duplicate NPC tokens stay independent)
+      if (saved && updatedPc && updatedPc.characterId) {
+        const u = updatedPc;
+        commitCharacters((prevChars) =>
+          prevChars.map((ch) => {
+            if (ch.id !== u.characterId) return ch;
             return {
               ...ch,
               currentHp: u.currentHp,
@@ -545,23 +750,17 @@ export function useRedSuite() {
               },
               updatedAt: Date.now(),
             };
-          });
-        }
-
-        return {
-          ...prev,
-          characters,
-          combat: { ...prev.combat, turnIndex: nextTurnIndex, combatants },
-        };
-      });
+          })
+        );
+      }
     },
-    [commitData]
+    [commitCharacters, commitSyncData]
   );
 
   const reorderCombatants = useCallback(
     async (fromId: string, toId: string) => {
       if (fromId === toId) return;
-      await commitData((prev) => {
+      await commitSyncData((prev) => {
         const list = [...prev.combat.combatants];
         const fromIdx = list.findIndex((c) => c.id === fromId);
         const toIdx = list.findIndex((c) => c.id === toId);
@@ -582,14 +781,14 @@ export function useRedSuite() {
           ...prev,
           combat: { ...prev.combat, turnIndex: nextTurnIndex, combatants: list },
         };
-      });
+      }, false);
     },
-    [commitData]
+    [commitSyncData]
   );
 
   const moveCombatantBy = useCallback(
     async (combatantId: string, delta: -1 | 1) => {
-      await commitData((prev) => {
+      await commitSyncData((prev) => {
         const list = [...prev.combat.combatants];
         const idx = list.findIndex((c) => c.id === combatantId);
         const targetIdx = idx + delta;
@@ -610,14 +809,14 @@ export function useRedSuite() {
           ...prev,
           combat: { ...prev.combat, turnIndex: nextTurnIndex, combatants: list },
         };
-      });
+      }, false);
     },
-    [commitData]
+    [commitSyncData]
   );
 
   const removeCombatant = useCallback(
     async (combatantId: string) => {
-      await commitData((prev) => {
+      await commitSyncData((prev) => {
         const nextList = prev.combat.combatants.filter((c) => c.id !== combatantId);
         const nextTurn =
           nextList.length === 0 ? 0 : Math.min(prev.combat.turnIndex, nextList.length - 1);
@@ -631,12 +830,12 @@ export function useRedSuite() {
         };
       });
     },
-    [commitData]
+    [commitSyncData]
   );
 
   const startOrEndCombat = useCallback(async () => {
     let focusId: string | undefined;
-    await commitData((prev) => {
+    const saved = await commitSyncData((prev) => {
       if (prev.combat.active) {
         return {
           ...prev,
@@ -655,16 +854,16 @@ export function useRedSuite() {
           combatants: sorted,
         },
       };
-    });
-    if (focusId && dataRef.current.settings.autoCenterCamera) {
+    }, false);
+    if (saved && focusId && saved.settings.autoCenterCamera) {
       await focusTokenOnMap(focusId);
     }
-  }, [commitData]);
+  }, [commitSyncData]);
 
   const stepTurn = useCallback(
     async (delta: 1 | -1) => {
       let focusId: string | undefined;
-      await commitData((prev) => {
+      const saved = await commitSyncData((prev) => {
         const list = prev.combat.combatants;
         if (list.length === 0) return prev;
 
@@ -689,12 +888,12 @@ export function useRedSuite() {
             turnIndex: nextTurn,
           },
         };
-      });
-      if (focusId && dataRef.current.settings.autoCenterCamera) {
+      }, false);
+      if (saved && focusId && saved.settings.autoCenterCamera) {
         await focusTokenOnMap(focusId);
       }
     },
-    [commitData]
+    [commitSyncData]
   );
 
   const applyDamageToCombatant = useCallback(
@@ -735,7 +934,9 @@ export function useRedSuite() {
       location: DamageLocation,
       armorPiercing: boolean
     ): Promise<DamageResult | null> => {
-      const target = dataRef.current.characters.find((c) => c.id === characterId);
+      const target = loadCharactersLocal(getStorageRoomId()).find(
+        (c) => c.id === characterId
+      );
       if (!target) return null;
 
       const result = applyRedDamage({
@@ -764,7 +965,7 @@ export function useRedSuite() {
   );
 
   const clearCombatants = useCallback(async () => {
-    await commitData((prev) => ({
+    const saved = await commitSyncData((prev) => ({
       ...prev,
       combat: {
         active: false,
@@ -773,12 +974,12 @@ export function useRedSuite() {
         combatants: [],
       },
     }));
-    setLastLog("已清空战斗先攻列表");
-  }, [commitData]);
+    if (saved) setLastLog("已清空战斗先攻列表");
+  }, [commitSyncData]);
 
   const toggleTokenBarVisibility = useCallback(
     async (tokenId: string) => {
-      await commitData((prev) => {
+      await commitSyncData((prev) => {
         const list = prev.settings.hiddenBarTokenIds || [];
         const exists = list.includes(tokenId);
         const nextHidden = exists
@@ -793,52 +994,42 @@ export function useRedSuite() {
         };
       });
     },
-    [commitData]
+    [commitSyncData]
   );
 
   const updateSettings = useCallback(
     async (patch: Partial<RedSuiteRoomData["settings"]>) => {
-      await commitData((prev) => ({
+      await commitSyncData((prev) => ({
         ...prev,
         settings: { ...prev.settings, ...patch },
       }));
     },
-    [commitData]
+    [commitSyncData]
   );
 
-  const updateMusic = useCallback(
-    async (patch: Partial<RedSuiteRoomData["music"]>) => {
-      await commitData((prev) => ({
-        ...prev,
-        music: {
-          ...prev.music,
-          ...patch,
-          updatedAt: Date.now(),
-        },
-      }));
-    },
-    [commitData]
-  );
-
-  const recordDiceRoll = useCallback(
-    async (record: DiceRollRecord) => {
-      await commitData((prev) => ({
-        ...prev,
-        diceLog: [record, ...(prev.diceLog || [])].slice(0, 40),
-      }));
-      await broadcastDiceRoll(record);
-      setLastLog(`${record.rollerName} · ${record.label}: ${record.detail}`);
-    },
-    [commitData]
-  );
+  const recordDiceRoll = useCallback(async (record: DiceRollRecord) => {
+    const nextLog = appendDiceLogLocal(record, getStorageRoomId());
+    setData((prev) => {
+      const next = { ...prev, diceLog: nextLog };
+      dataRef.current = next;
+      return next;
+    });
+    await broadcastDiceRoll(record);
+    setLastLog(`${record.rollerName} · ${record.label}: ${record.detail}`);
+  }, []);
 
   const clearDiceLog = useCallback(async () => {
-    await commitData((prev) => ({ ...prev, diceLog: [] }));
-  }, [commitData]);
+    saveDiceLogLocal([], getStorageRoomId(), true);
+    setData((prev) => {
+      const next = { ...prev, diceLog: [] };
+      dataRef.current = next;
+      return next;
+    });
+  }, []);
 
   const updateTokenAura = useCallback(
     async (tokenId: string, config: TokenAuraConfig | null) => {
-      await commitData((prev) => {
+      await commitSyncData((prev) => {
         const nextAuras = { ...(prev.tokenAuras || {}) };
         if (!config || !config.enabled) {
           delete nextAuras[tokenId];
@@ -848,22 +1039,27 @@ export function useRedSuite() {
         return { ...prev, tokenAuras: nextAuras };
       });
     },
-    [commitData]
+    [commitSyncData]
   );
 
   const toggleTimeStop = useCallback(async () => {
-    const nextActive = !dataRef.current.settings.timeStop;
-    await commitData((prev) => ({
-      ...prev,
-      settings: { ...prev.settings, timeStop: nextActive },
-    }));
-    await applyTimeStopOnScene(nextActive);
-    setLastLog(nextActive ? "已开启时停（锁定角色 Token）" : "已解除时停");
-  }, [commitData]);
+    let nextActive = false;
+    const saved = await commitSyncData((prev) => {
+      nextActive = !prev.settings.timeStop;
+      return {
+        ...prev,
+        settings: { ...prev.settings, timeStop: nextActive },
+      };
+    }, false);
+    if (saved) {
+      await applyTimeStopOnScene(nextActive);
+      setLastLog(nextActive ? "已开启时停（锁定角色 Token）" : "已解除时停");
+    }
+  }, [commitSyncData]);
 
   const toggleTokenStatus = useCallback(
     async (tokenId: string, status: TokenStatusId) => {
-      await commitData((prev) => {
+      await commitSyncData((prev) => {
         const current = prev.tokenStatuses?.[tokenId] || [];
         const exists = current.includes(status);
         const nextList = exists
@@ -878,7 +1074,7 @@ export function useRedSuite() {
         return { ...prev, tokenStatuses: nextStatuses };
       });
     },
-    [commitData]
+    [commitSyncData]
   );
 
   return {
@@ -895,6 +1091,7 @@ export function useRedSuite() {
     importCharacters,
     linkTokenToCharacter,
     addSelectedTokensToCombat,
+    addTokenToCombat,
     addCharacterToCombat,
     addAllCharactersToCombat,
     addAllSceneTokensToCombat,
@@ -911,7 +1108,6 @@ export function useRedSuite() {
     applyDamageToCombatant,
     applyDamageToCharacter,
     updateSettings,
-    updateMusic,
     recordDiceRoll,
     clearDiceLog,
     updateTokenAura,

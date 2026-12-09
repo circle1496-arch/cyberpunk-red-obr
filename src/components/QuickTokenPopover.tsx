@@ -34,14 +34,29 @@ export const QuickTokenPopover: React.FC<QuickTokenPopoverProps> = ({
   const title = char?.handle || comb?.name || tokenInfo?.name || "地图 Token";
 
   if (mode === "quick-damage") {
-    const maxHp = char
+    const useIndependentCombatant = Boolean(comb && (comb.isNpc || !char));
+    const maxHp = useIndependentCombatant
+      ? comb!.maxHp
+      : char
       ? calcMaxHp(char.stats.BODY, char.stats.WILL, char.maxHpOverride)
-      : comb?.maxHp ?? 35;
-    const currentHp = char ? char.currentHp : comb?.currentHp ?? maxHp;
-    const headSp = char ? char.armor.headSp : comb?.headSp ?? 11;
-    const headMaxSp = char ? char.armor.headMaxSp : comb?.headMaxSp ?? 11;
-    const bodySp = char ? char.armor.bodySp : comb?.bodySp ?? 11;
-    const bodyMaxSp = char ? char.armor.bodyMaxSp : comb?.bodyMaxSp ?? 11;
+      : 35;
+    const currentHp = useIndependentCombatant
+      ? comb!.currentHp
+      : char
+      ? char.currentHp
+      : maxHp;
+    const headSp = useIndependentCombatant ? comb!.headSp : char ? char.armor.headSp : 11;
+    const headMaxSp = useIndependentCombatant
+      ? comb!.headMaxSp
+      : char
+      ? char.armor.headMaxSp
+      : 11;
+    const bodySp = useIndependentCombatant ? comb!.bodySp : char ? char.armor.bodySp : 11;
+    const bodyMaxSp = useIndependentCombatant
+      ? comb!.bodyMaxSp
+      : char
+      ? char.armor.bodyMaxSp
+      : 11;
 
     return (
       <div style={{ padding: 8, display: "flex", flexDirection: "column", gap: 6 }}>
@@ -60,26 +75,31 @@ export const QuickTokenPopover: React.FC<QuickTokenPopoverProps> = ({
           bodySp={bodySp}
           bodyMaxSp={bodyMaxSp}
           onApplyDamage={async (raw, loc, ap) => {
-            if (char) {
-              await suite.applyDamageToCharacter(char.id, raw, loc, ap);
-            } else if (comb) {
+            if (useIndependentCombatant && comb) {
               await suite.applyDamageToCombatant(comb.id, raw, loc, ap);
+            } else if (char) {
+              await suite.applyDamageToCharacter(char.id, raw, loc, ap);
             }
           }}
           onHeal={async (amt) => {
-            if (char) {
+            if (useIndependentCombatant && comb) {
+              await suite.updateCombatant(comb.id, {
+                currentHp: Math.min(maxHp, comb.currentHp + amt),
+              });
+            } else if (char) {
               await suite.upsertCharacter({
                 ...char,
                 currentHp: Math.min(maxHp, char.currentHp + amt),
               });
-            } else if (comb) {
-              await suite.updateCombatant(comb.id, {
-                currentHp: Math.min(maxHp, comb.currentHp + amt),
-              });
             }
           }}
           onRepairArmor={async () => {
-            if (char) {
+            if (useIndependentCombatant && comb) {
+              await suite.updateCombatant(comb.id, {
+                headSp: comb.headMaxSp,
+                bodySp: comb.bodyMaxSp,
+              });
+            } else if (char) {
               await suite.upsertCharacter({
                 ...char,
                 armor: {
@@ -87,11 +107,6 @@ export const QuickTokenPopover: React.FC<QuickTokenPopoverProps> = ({
                   headSp: char.armor.headMaxSp,
                   bodySp: char.armor.bodyMaxSp,
                 },
-              });
-            } else if (comb) {
-              await suite.updateCombatant(comb.id, {
-                headSp: comb.headMaxSp,
-                bodySp: comb.bodyMaxSp,
               });
             }
           }}

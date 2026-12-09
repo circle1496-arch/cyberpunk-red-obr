@@ -25,6 +25,7 @@ interface TokenSyncPanelProps {
   isObr: boolean;
   tokens: SceneTokenInfo[];
   characters: RedCharacter[];
+  combatTokenIds: Set<string>;
   tokenLinks: Record<string, string>;
   tokenAuras: Record<string, TokenAuraConfig>;
   settings: RedSuiteSettings;
@@ -34,7 +35,7 @@ interface TokenSyncPanelProps {
   onUpdateTokenAura: (tokenId: string, cfg: TokenAuraConfig | null) => Promise<void>;
   onUpdateSettings: (patch: Partial<RedSuiteSettings>) => Promise<void>;
   onFocusToken: (tokenId?: string) => Promise<void>;
-  onAddCharacterToCombat: (char: RedCharacter, token?: SceneTokenInfo) => Promise<void>;
+  onAddTokenToCombat: (token: SceneTokenInfo) => Promise<void>;
   onAddAllTokensToCombat: () => Promise<void>;
   onApplyDamageToCharacter: (
     charId: string,
@@ -49,6 +50,7 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
   isObr,
   tokens,
   characters,
+  combatTokenIds,
   tokenLinks,
   tokenAuras,
   settings,
@@ -58,7 +60,7 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
   onUpdateTokenAura,
   onUpdateSettings,
   onFocusToken,
-  onAddCharacterToCombat,
+  onAddTokenToCombat,
   onAddAllTokensToCombat,
   onApplyDamageToCharacter,
   onUpsertCharacter,
@@ -156,6 +158,7 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
             : 0;
           const wound = char ? getWoundState(char.currentHp, maxHp) : "healthy";
           const isDamageOpen = openDamageTokenId === tok.id && Boolean(char);
+          const inCombat = combatTokenIds.has(tok.id);
 
           return (
             <div
@@ -250,25 +253,27 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
                   >
                     <Crosshair size={13} />
                   </button>
+                  <button
+                    className={`btn btn-icon ${inCombat ? "btn-cyan" : "btn-primary"}`}
+                    title={
+                      inCombat
+                        ? "已在先攻中（点击重新投掷 1d10+REF）"
+                        : "加入战斗并自动投掷 1d10+REF 先攻"
+                    }
+                    onClick={() => onAddTokenToCombat(tok)}
+                  >
+                    <Swords size={12} />
+                  </button>
                   {char && (
-                    <>
-                      <button
-                        className="btn btn-primary btn-icon"
-                        title="加入战斗并自动投先攻"
-                        onClick={() => onAddCharacterToCombat(char, tok)}
-                      >
-                        <Swords size={12} />
-                      </button>
-                      <button
-                        className={`btn btn-icon ${isDamageOpen ? "btn-primary" : ""}`}
-                        title="快速受击/护甲削减"
-                        onClick={() =>
-                          setOpenDamageTokenId(isDamageOpen ? null : tok.id)
-                        }
-                      >
-                        <Flame size={12} />
-                      </button>
-                    </>
+                    <button
+                      className={`btn btn-icon ${isDamageOpen ? "btn-primary" : ""}`}
+                      title="快速受击/护甲削减"
+                      onClick={() =>
+                        setOpenDamageTokenId(isDamageOpen ? null : tok.id)
+                      }
+                    >
+                      <Flame size={12} />
+                    </button>
                   )}
                 </div>
               </div>

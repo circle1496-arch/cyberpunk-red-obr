@@ -58,6 +58,10 @@ export const InitiativeHud: React.FC = () => {
   const isGm = suite.playerRole === "GM";
   const visibleCombatants = combat.combatants.filter((c) => isGm || !c.hidden);
   const activeCombatant = combat.active ? combat.combatants[combat.turnIndex] : null;
+  const tokenAvatarMap = new Map<string, string>();
+  for (const t of suite.sceneTokens) {
+    if (t.imageUrl) tokenAvatarMap.set(t.id, t.imageUrl);
+  }
 
   const commitEdit = async (c: Combatant) => {
     const num = parseInt(draftVal, 10);
@@ -222,13 +226,17 @@ export const InitiativeHud: React.FC = () => {
                         : `${c.name}（点击定位）`
                     }
                   >
-                    {c.avatarUrl ? (
-                      <img src={c.avatarUrl} alt={c.name} className="hud-portrait-img" />
-                    ) : (
-                      <div className="hud-portrait-fallback">
-                        {c.name.slice(0, 2)}
-                      </div>
-                    )}
+                    {(() => {
+                      const avatarSrc =
+                        (c.tokenId ? tokenAvatarMap.get(c.tokenId) : undefined) || c.avatarUrl;
+                      return avatarSrc ? (
+                        <img src={avatarSrc} alt={c.name} className="hud-portrait-img" />
+                      ) : (
+                        <div className="hud-portrait-fallback">
+                          {c.name.slice(0, 2)}
+                        </div>
+                      );
+                    })()}
 
                     {/* Top-left +REF badge */}
                     <span className="hud-ref-badge" title={`反应 REF +${c.ref}`}>

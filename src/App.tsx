@@ -1,12 +1,12 @@
-import React, { useEffect, useState } from "react";
-import { Users, Skull, BookOpen, Link2, Music, PanelTop, Dices } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { Users, Skull, BookOpen, Link2, Sliders, PanelTop, Dices } from "lucide-react";
 import { useRedSuite } from "./hooks/useRedSuite";
 import { CharacterPanel } from "./components/CharacterPanel";
 import { NpcBestiaryPanel } from "./components/NpcBestiaryPanel";
 import { RulesWikiPanel } from "./components/RulesWikiPanel";
 import { DicePanel } from "./components/DicePanel";
 import { TokenSyncPanel } from "./components/TokenSyncPanel";
-import { MusicAndGmPanel } from "./components/MusicAndGmPanel";
+import { GmControlPanel } from "./components/GmControlPanel";
 import { openInitiativeHud, PanelTabId, TransitionPayload } from "./services/obrBridge";
 
 const VALID_TABS: PanelTabId[] = [
@@ -15,11 +15,13 @@ const VALID_TABS: PanelTabId[] = [
   "dice",
   "wiki",
   "tokens",
-  "music",
+  "gm",
 ];
 
 function getInitialTab(): PanelTabId {
-  const t = new URLSearchParams(window.location.search).get("tab") as PanelTabId | null;
+  const raw = new URLSearchParams(window.location.search).get("tab");
+  if (raw === "music") return "gm";
+  const t = raw as PanelTabId | null;
   return t && VALID_TABS.includes(t) ? t : "characters";
 }
 
@@ -32,6 +34,16 @@ export const App: React.FC = () => {
   const [localTransition, setLocalTransition] = useState<TransitionPayload | null>(null);
   const initialCharId = getInitialCharId();
   const suite = useRedSuite();
+
+  const combatTokenIds = useMemo(
+    () =>
+      new Set(
+        suite.data.combat.combatants
+          .map((c) => c.tokenId)
+          .filter((id): id is string => Boolean(id))
+      ),
+    [suite.data.combat.combatants]
+  );
 
   useEffect(() => {
     let timer: number | null = null;
@@ -144,11 +156,11 @@ export const App: React.FC = () => {
         )}
 
         <button
-          className={`tab-btn ${activeTab === "music" ? "active" : ""}`}
-          onClick={() => setTab("music")}
+          className={`tab-btn ${activeTab === "gm" ? "active" : ""}`}
+          onClick={() => setTab("gm")}
         >
-          <Music size={12} />
-          <span>{isGm ? "GM/音" : "音乐"}</span>
+          <Sliders size={12} />
+          <span>{isGm ? "场控" : "浮窗"}</span>
         </button>
       </nav>
 
@@ -199,6 +211,7 @@ export const App: React.FC = () => {
             isObr={suite.isObr}
             tokens={suite.sceneTokens}
             characters={suite.data.characters}
+            combatTokenIds={combatTokenIds}
             tokenLinks={suite.data.tokenLinks}
             tokenAuras={suite.data.tokenAuras || {}}
             settings={suite.data.settings}
@@ -208,20 +221,16 @@ export const App: React.FC = () => {
             onUpdateTokenAura={suite.updateTokenAura}
             onUpdateSettings={suite.updateSettings}
             onFocusToken={suite.focusTokenOnMap}
-            onAddCharacterToCombat={async (char, tok) => {
-              await suite.addCharacterToCombat(char, tok);
-            }}
+            onAddTokenToCombat={suite.addTokenToCombat}
             onAddAllTokensToCombat={suite.addAllSceneTokensToCombat}
             onApplyDamageToCharacter={suite.applyDamageToCharacter}
             onUpsertCharacter={suite.upsertCharacter}
           />
         )}
 
-        {activeTab === "music" && (
-          <MusicAndGmPanel
-            music={suite.data.music}
+        {activeTab === "gm" && (
+          <GmControlPanel
             playerRole={suite.playerRole}
-            onUpdateMusic={suite.updateMusic}
             onLog={suite.setLastLog}
           />
         )}

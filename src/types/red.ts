@@ -103,21 +103,6 @@ export interface CombatState {
   combatants: Combatant[];
 }
 
-export interface MusicTrack {
-  id: string;
-  title: string;
-  url: string;
-  category?: string;
-}
-
-export interface MusicState {
-  currentTrackId: string | null;
-  isPlaying: boolean;
-  loop: boolean;
-  tracks: MusicTrack[];
-  updatedAt: number;
-}
-
 export interface RedSuiteSettings {
   showTokenHealthBar: boolean;
   showTokenOverlay: boolean;
@@ -159,15 +144,23 @@ export interface DiceRollRecord {
   detail: string;
 }
 
-export interface RedSuiteRoomData {
-  characters: RedCharacter[];
+/**
+ * Lightweight state persisted in OBR.room.metadata (strictly kept well under OBR's 16 kB room metadata cap).
+ */
+export interface RedSuiteRoomSyncData {
   combat: CombatState;
   tokenLinks: Record<string, string>; // tokenId -> characterId
   tokenAuras: Record<string, TokenAuraConfig>; // tokenId -> tactical circle aura
   tokenStatuses: Record<string, TokenStatusId[]>; // tokenId -> active status markers
-  diceLog: DiceRollRecord[];
   settings: RedSuiteSettings;
-  music: MusicState;
+}
+
+/**
+ * Full hydrated UI state combining room sync state + local GM character roster + local dice history.
+ */
+export interface RedSuiteRoomData extends RedSuiteRoomSyncData {
+  characters: RedCharacter[];
+  diceLog: DiceRollRecord[];
 }
 
 export interface SceneTokenInfo {

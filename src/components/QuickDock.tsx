@@ -1,7 +1,5 @@
 import React, { useEffect, useState } from "react";
 import {
-  Volume2,
-  VolumeX,
   PanelTop,
   GripVertical,
   ChevronLeft,
@@ -11,20 +9,17 @@ import { useRedSuite } from "../hooks/useRedSuite";
 import { usePopoverDrag } from "../hooks/usePopoverDrag";
 import {
   broadcastSyncViewport,
-  getLocalAudioPrefs,
   openInitiativeHud,
   openWorkbenchPanel,
   resizeFloatingPopover,
-  setLocalAudioPrefs,
 } from "../services/obrBridge";
 
-const DOCK_EXPANDED_WIDTH = 528;
+const DOCK_EXPANDED_WIDTH = 472;
 const DOCK_COLLAPSED_WIDTH = 86;
 const DOCK_HEIGHT = 50;
 
 export const QuickDock: React.FC = () => {
   const suite = useRedSuite();
-  const [muted, setMuted] = useState(() => getLocalAudioPrefs().muted);
   const [collapsed, setCollapsed] = useState(false);
 
   const { dragging, dragHandleProps } = usePopoverDrag("dock", () => ({
@@ -49,13 +44,6 @@ export const QuickDock: React.FC = () => {
       next ? DOCK_COLLAPSED_WIDTH : DOCK_EXPANDED_WIDTH,
       DOCK_HEIGHT
     );
-  };
-
-  const toggleMute = async () => {
-    const prefs = getLocalAudioPrefs();
-    const nextMuted = !muted;
-    setMuted(nextMuted);
-    await setLocalAudioPrefs({ volume: prefs.volume, muted: nextMuted });
   };
 
   if (!suite.ready) return null;
@@ -93,23 +81,14 @@ export const QuickDock: React.FC = () => {
                 </button>
                 <button
                   className="dock-btn"
-                  onClick={() => openWorkbenchPanel("music")}
-                  title="6 种赛博朋克红转场与 GM 控制"
+                  onClick={() => openWorkbenchPanel("gm")}
+                  title="6 种赛博朋克红转场与浮窗控制"
                 >
                   转场
                 </button>
+                <span className="dock-sep" />
               </>
             )}
-
-            <button
-              className="dock-btn"
-              onClick={() => openWorkbenchPanel("music")}
-              title="共享背景音乐"
-            >
-              音乐
-            </button>
-
-            <span className="dock-sep" />
 
             <button
               className="dock-btn"
@@ -152,14 +131,6 @@ export const QuickDock: React.FC = () => {
             )}
 
             <span className="dock-sep" />
-
-            <button
-              className={`dock-icon-btn ${muted ? "" : "dock-icon-active"}`}
-              onClick={toggleMute}
-              title={muted ? "取消静音" : "本地静音"}
-            >
-              {muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
-            </button>
 
             <button
               className="dock-icon-btn"

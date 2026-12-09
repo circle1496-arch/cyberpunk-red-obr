@@ -4,6 +4,7 @@ import {
   DiceRollRecord,
   RedCharacter,
   RedSuiteRoomData,
+  RedSuiteRoomSyncData,
   SceneTokenInfo,
 } from "../types/red";
 import { createStarterCharacters } from "../data/presets";
@@ -28,13 +29,107 @@ export const QUICK_POPOVER_ID = `${PLUGIN_ID}/quick-token-popover`;
 export const TRANSITION_POPOVER_ID = `${PLUGIN_ID}/transition-overlay`;
 export const CHANNEL_VIEWPORT_SYNC = `${PLUGIN_ID}/viewport-sync`;
 export const CHANNEL_TRANSITION = `${PLUGIN_ID}/transition`;
-export const CHANNEL_LOCAL_AUDIO = `${PLUGIN_ID}/local-audio`;
 export const CHANNEL_DICE_ROLL = `${PLUGIN_ID}/dice-roll`;
-const LOCAL_STORAGE_KEY = "obr_cyberpunk_red_suite_v1";
-export const LOCAL_AUDIO_STORAGE_KEY = "obr_cyberpunk_red_local_audio_v1";
 
-export type PanelTabId = "characters" | "bestiary" | "wiki" | "dice" | "tokens" | "music";
+const LOCAL_SYNC_STORAGE_PREFIX = "obr_red_sync_v2_";
+const LOCAL_CHARS_STORAGE_PREFIX = "obr_red_characters_v2_";
+const LOCAL_DICE_STORAGE_PREFIX = "obr_red_dicelog_v2_";
+const LEGACY_STANDALONE_KEY = "obr_cyberpunk_red_suite_v1";
+const LOCAL_BUS_NAME = "red-suite-local-bus-v2";
+const LOCAL_BUS_EVENT = "red-suite-local-bus-event";
+
+export type PanelTabId = "characters" | "bestiary" | "wiki" | "dice" | "tokens" | "gm";
 export type FloatingHudKey = "hud" | "dock" | "search";
+
+export type LocalBusMessage =
+  | { type: "characters"; roomId: string; characters: RedCharacter[] }
+  | { type: "diceLog"; roomId: string; diceLog: DiceRollRecord[] }
+  | { type: "room-sync"; roomId: string; syncData: RedSuiteRoomSyncData };
+
+let localBusChannel: BroadcastChannel | null = null;
+function getLocalBus(): BroadcastChannel | null {
+  if (typeof BroadcastChannel === "undefined") return null;
+  if (!localBusChannel) {
+    try {
+      localBusChannel = new BroadcastChannel(LOCAL_BUS_NAME);
+    } catch {
+      return null;
+    }
+  }
+  return localBusChannel;
+}
+
+export function emitLocalBus(msg: LocalBusMessage): void {
+  try {
+    getLocalBus()?.postMessage(msg);
+  } catch {
+    // ignore
+  }
+  try {
+    window.dispatchEvent(new CustomEvent<LocalBusMessage>(LOCAL_BUS_EVENT, { detail: msg }));
+  } catch {
+    // ignore
+  }
+}
+
+export function subscribeLocalBus(handler: (msg: LocalBusMessage) => void): () => void {
+  const bus = getLocalBus();
+  const onChannelMsg = (e: MessageEvent) => {
+    if (e.data && typeof e.data === "object") {
+      handler(e.data as LocalBusMessage);
+    }
+  };
+  const onWindowMsg = (e: Event) => {
+    const detail = (e as CustomEvent<LocalBusMessage>).detail;
+    if (detail) handler(detail);
+  };
+  const onStorage = (e: StorageEvent) => {
+    if (!e.key || !e.newValue) return;
+    try {
+      if (e.key.startsWith(LOCAL_CHARS_STORAGE_PREFIX)) {
+        const roomId = e.key.slice(LOCAL_CHARS_STORAGE_PREFIX.length);
+        const parsed = JSON.parse(e.newValue);
+        if (Array.isArray(parsed?.characters)) {
+          handler({ type: "characters", roomId, characters: parsed.characters });
+        }
+      } else if (e.key.startsWith(LOCAL_DICE_STORAGE_PREFIX)) {
+        const roomId = e.key.slice(LOCAL_DICE_STORAGE_PREFIX.length);
+        const parsed = JSON.parse(e.newValue);
+        if (Array.isArray(parsed)) {
+          handler({ type: "diceLog", roomId, diceLog: parsed });
+        }
+      } else if (e.key.startsWith(LOCAL_SYNC_STORAGE_PREFIX)) {
+        const roomId = e.key.slice(LOCAL_SYNC_STORAGE_PREFIX.length);
+        const parsed = JSON.parse(e.newValue);
+        if (parsed && typeof parsed === "object") {
+          handler({ type: "room-sync", roomId, syncData: mergeRoomSyncData(parsed) });
+        }
+      }
+    } catch {
+      // ignore malformed storage event
+    }
+  };
+
+  bus?.addEventListener("message", onChannelMsg);
+  window.addEventListener(LOCAL_BUS_EVENT, onWindowMsg);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    bus?.removeEventListener("message", onChannelMsg);
+    window.removeEventListener(LOCAL_BUS_EVENT, onWindowMsg);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+export function getStorageRoomId(): string {
+  if (OBR.isAvailable) {
+    try {
+      if (OBR.room.id) return OBR.room.id;
+    } catch {
+      // ignore
+    }
+  }
+  return "standalone";
+}
 
 export interface TransitionPayload {
   title: string;
@@ -52,9 +147,8 @@ export interface TransitionPayload {
     | "alert";
 }
 
-export function createDefaultRoomData(): RedSuiteRoomData {
+export function createDefaultRoomSyncData(): RedSuiteRoomSyncData {
   return {
-    characters: createStarterCharacters(),
     combat: {
       active: false,
       round: 1,
@@ -64,7 +158,6 @@ export function createDefaultRoomData(): RedSuiteRoomData {
     tokenLinks: {},
     tokenAuras: {},
     tokenStatuses: {},
-    diceLog: [],
     settings: {
       showTokenHealthBar: true,
       showTokenOverlay: true,
@@ -74,26 +167,14 @@ export function createDefaultRoomData(): RedSuiteRoomData {
       timeStop: false,
       hideNpcExactHp: false,
     },
-    music: {
-      currentTrackId: null,
-      isPlaying: false,
-      loop: true,
-      tracks: [
-        {
-          id: "preset_bgm_1",
-          title: "夜之城暗巷 · Synthwave (示例)",
-          url: "https://cdn.pixabay.com/audio/2022/03/15/audio_8cb749d484.mp3",
-          category: "探索",
-        },
-        {
-          id: "preset_bgm_2",
-          title: "高危交火 · Cyberpunk Action (示例)",
-          url: "https://cdn.pixabay.com/audio/2022/10/25/audio_946bc6eb4c.mp3",
-          category: "战斗",
-        },
-      ],
-      updatedAt: Date.now(),
-    },
+  };
+}
+
+export function createDefaultRoomData(): RedSuiteRoomData {
+  return {
+    ...createDefaultRoomSyncData(),
+    characters: createStarterCharacters(),
+    diceLog: [],
   };
 }
 
@@ -101,55 +182,53 @@ export function isObrAvailable(): boolean {
   return OBR.isAvailable;
 }
 
-export async function loadRoomData(): Promise<RedSuiteRoomData> {
-  if (!OBR.isAvailable) {
-    try {
-      const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<RedSuiteRoomData>;
-        return mergeRoomData(parsed);
-      }
-    } catch {
-      // ignore
-    }
-    return createDefaultRoomData();
-  }
-
-  try {
-    const meta = await OBR.room.getMetadata();
-    const saved = meta[ROOM_META_KEY] as Partial<RedSuiteRoomData> | undefined;
-    if (!saved) {
-      const initial = createDefaultRoomData();
-      try {
-        await OBR.room.setMetadata({ [ROOM_META_KEY]: initial });
-      } catch {
-        // non-GM players may not be allowed to initialize room metadata
-      }
-      return initial;
-    }
-    return mergeRoomData(saved);
-  } catch {
-    return createDefaultRoomData();
-  }
-}
-
-export async function saveRoomData(data: RedSuiteRoomData): Promise<void> {
-  if (!OBR.isAvailable) {
-    try {
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(data));
-      window.dispatchEvent(new CustomEvent("red-suite-local-sync", { detail: data }));
-    } catch {
-      // ignore
-    }
-    return;
-  }
-  await OBR.room.setMetadata({ [ROOM_META_KEY]: data });
-}
-
-export function mergeRoomData(saved: Partial<RedSuiteRoomData>): RedSuiteRoomData {
-  const def = createDefaultRoomData();
+/**
+ * Strip heavy/redundant fields before persisting to OBR.room.metadata (16 kB hard room cap).
+ * Token-linked combatants resolve their portrait live from sceneTokens, so avatarUrl is omitted.
+ */
+export function sanitizeRoomSyncData(data: Partial<RedSuiteRoomSyncData>): RedSuiteRoomSyncData {
+  const merged = mergeRoomSyncData(data);
   return {
-    characters: Array.isArray(saved.characters) ? saved.characters : def.characters,
+    combat: {
+      active: Boolean(merged.combat.active),
+      round: Math.max(1, Math.round(merged.combat.round || 1)),
+      turnIndex: Math.max(0, Math.round(merged.combat.turnIndex || 0)),
+      combatants: merged.combat.combatants.map((c) => {
+        const slim: Combatant = {
+          id: c.id,
+          name: c.name,
+          ref: c.ref,
+          initiative: c.initiative,
+          currentHp: c.currentHp,
+          maxHp: c.maxHp,
+          headSp: c.headSp,
+          headMaxSp: c.headMaxSp,
+          bodySp: c.bodySp,
+          bodyMaxSp: c.bodyMaxSp,
+          hidden: Boolean(c.hidden),
+          isNpc: Boolean(c.isNpc),
+        };
+        if (c.tokenId) slim.tokenId = c.tokenId;
+        if (c.characterId) slim.characterId = c.characterId;
+        if (typeof c.roll === "number") slim.roll = c.roll;
+        // Never put base64 or redundant token image URLs into OBR room metadata
+        if (!c.tokenId && c.avatarUrl && !c.avatarUrl.startsWith("data:") && c.avatarUrl.length <= 256) {
+          slim.avatarUrl = c.avatarUrl;
+        }
+        return slim;
+      }),
+    },
+    tokenLinks: merged.tokenLinks,
+    tokenAuras: merged.tokenAuras,
+    tokenStatuses: merged.tokenStatuses,
+    settings: merged.settings,
+  };
+}
+
+export function mergeRoomSyncData(saved?: Partial<RedSuiteRoomSyncData>): RedSuiteRoomSyncData {
+  const def = createDefaultRoomSyncData();
+  if (!saved || typeof saved !== "object") return def;
+  return {
     combat: {
       active: Boolean(saved.combat?.active),
       round: typeof saved.combat?.round === "number" ? saved.combat.round : 1,
@@ -164,7 +243,6 @@ export function mergeRoomData(saved: Partial<RedSuiteRoomData>): RedSuiteRoomDat
       saved.tokenStatuses && typeof saved.tokenStatuses === "object"
         ? saved.tokenStatuses
         : {},
-    diceLog: Array.isArray(saved.diceLog) ? saved.diceLog : [],
     settings: {
       ...def.settings,
       ...(saved.settings || {}),
@@ -172,11 +250,248 @@ export function mergeRoomData(saved: Partial<RedSuiteRoomData>): RedSuiteRoomDat
         ? saved.settings!.hiddenBarTokenIds
         : [],
     },
-    music: {
-      ...def.music,
-      ...(saved.music || {}),
-      tracks: Array.isArray(saved.music?.tracks) ? saved.music!.tracks : def.music.tracks,
-    },
+  };
+}
+
+// =========================================================
+// Local Per-Room Storage for GM Character Roster & Dice Log
+// (Zero impact on OBR's 16 kB room metadata cap!)
+// =========================================================
+export function loadCharactersLocal(
+  roomId = getStorageRoomId(),
+  legacySeed?: RedCharacter[]
+): RedCharacter[] {
+  const key = `${LOCAL_CHARS_STORAGE_PREFIX}${roomId}`;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.initialized && Array.isArray(parsed.characters)) {
+        return parsed.characters;
+      }
+    }
+  } catch {
+    // ignore parse error
+  }
+
+  // One-time migration from legacy standalone preview key
+  if (roomId === "standalone") {
+    try {
+      const legacyRaw = localStorage.getItem(LEGACY_STANDALONE_KEY);
+      if (legacyRaw) {
+        const legacyParsed = JSON.parse(legacyRaw);
+        if (Array.isArray(legacyParsed?.characters)) {
+          saveCharactersLocal(legacyParsed.characters, roomId, false);
+          return legacyParsed.characters;
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // One-time migration from legacy v3.5.5 OBR room metadata if present
+  if (Array.isArray(legacySeed) && legacySeed.length > 0) {
+    saveCharactersLocal(legacySeed, roomId, false);
+    return legacySeed;
+  }
+
+  // Brand new room: seed starter characters once and persist initialized flag
+  const starters = createStarterCharacters();
+  saveCharactersLocal(starters, roomId, false);
+  return starters;
+}
+
+export function saveCharactersLocal(
+  characters: RedCharacter[],
+  roomId = getStorageRoomId(),
+  broadcast = true
+): void {
+  const key = `${LOCAL_CHARS_STORAGE_PREFIX}${roomId}`;
+  try {
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        initialized: true,
+        characters,
+        updatedAt: Date.now(),
+      })
+    );
+  } catch (err) {
+    console.warn("[RED Suite] Failed to save characters locally:", err);
+  }
+  if (broadcast) {
+    emitLocalBus({ type: "characters", roomId, characters });
+  }
+}
+
+export function loadDiceLogLocal(
+  roomId = getStorageRoomId(),
+  legacySeed?: DiceRollRecord[]
+): DiceRollRecord[] {
+  const key = `${LOCAL_DICE_STORAGE_PREFIX}${roomId}`;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  if (Array.isArray(legacySeed) && legacySeed.length > 0) {
+    const trimmed = legacySeed.slice(0, 50);
+    saveDiceLogLocal(trimmed, roomId, false);
+    return trimmed;
+  }
+  return [];
+}
+
+export function saveDiceLogLocal(
+  diceLog: DiceRollRecord[],
+  roomId = getStorageRoomId(),
+  broadcast = true
+): void {
+  const trimmed = diceLog.slice(0, 50);
+  const key = `${LOCAL_DICE_STORAGE_PREFIX}${roomId}`;
+  try {
+    localStorage.setItem(key, JSON.stringify(trimmed));
+  } catch {
+    // ignore
+  }
+  if (broadcast) {
+    emitLocalBus({ type: "diceLog", roomId, diceLog: trimmed });
+  }
+}
+
+export function appendDiceLogLocal(
+  record: DiceRollRecord,
+  roomId = getStorageRoomId()
+): DiceRollRecord[] {
+  const existing = loadDiceLogLocal(roomId);
+  if (existing.some((r) => r.id === record.id)) return existing;
+  const next = [record, ...existing].slice(0, 50);
+  saveDiceLogLocal(next, roomId, true);
+  return next;
+}
+
+export async function loadRoomSyncData(options?: {
+  migrateLegacy?: boolean;
+}): Promise<RedSuiteRoomSyncData> {
+  const roomId = getStorageRoomId();
+
+  if (!OBR.isAvailable) {
+    const key = `${LOCAL_SYNC_STORAGE_PREFIX}${roomId}`;
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw) return mergeRoomSyncData(JSON.parse(raw));
+      const legacyRaw = localStorage.getItem(LEGACY_STANDALONE_KEY);
+      if (legacyRaw) {
+        const legacy = JSON.parse(legacyRaw);
+        const slim = sanitizeRoomSyncData(legacy);
+        localStorage.setItem(key, JSON.stringify(slim));
+        return slim;
+      }
+    } catch {
+      // ignore
+    }
+    return createDefaultRoomSyncData();
+  }
+
+  const meta = await OBR.room.getMetadata();
+  const saved = meta[ROOM_META_KEY] as Record<string, any> | undefined;
+
+  if (!saved) {
+    return createDefaultRoomSyncData();
+  }
+
+  const slim = sanitizeRoomSyncData(saved as Partial<RedSuiteRoomSyncData>);
+
+  // Detect legacy v3.5.5 bloated metadata (characters / diceLog / music / heavy avatarUrls)
+  const hasLegacyBloat =
+    "characters" in saved ||
+    "music" in saved ||
+    "diceLog" in saved ||
+    (Array.isArray(saved.combat?.combatants) &&
+      saved.combat.combatants.some((c: any) => Boolean(c?.tokenId && c?.avatarUrl)));
+
+  if (options?.migrateLegacy !== false && hasLegacyBloat) {
+    // Rescue characters & diceLog into local per-room storage BEFORE slimming OBR room metadata
+    if (Array.isArray(saved.characters) && saved.characters.length > 0) {
+      loadCharactersLocal(roomId, saved.characters as RedCharacter[]);
+    }
+    if (Array.isArray(saved.diceLog) && saved.diceLog.length > 0) {
+      loadDiceLogLocal(roomId, saved.diceLog as DiceRollRecord[]);
+    }
+    // Rewrite slimmed metadata if GM so any room that previously hit 16 kB is healed immediately
+    try {
+      const role = await OBR.player.getRole();
+      if (role === "GM") {
+        await OBR.room.setMetadata({ [ROOM_META_KEY]: slim });
+        emitLocalBus({ type: "room-sync", roomId, syncData: slim });
+      }
+    } catch (err) {
+      console.warn("[RED Suite] Legacy metadata cleanup skipped:", err);
+    }
+  }
+
+  return slim;
+}
+
+export async function saveRoomSyncData(data: RedSuiteRoomSyncData): Promise<RedSuiteRoomSyncData> {
+  const roomId = getStorageRoomId();
+  const slim = sanitizeRoomSyncData(data);
+
+  if (!OBR.isAvailable) {
+    try {
+      localStorage.setItem(`${LOCAL_SYNC_STORAGE_PREFIX}${roomId}`, JSON.stringify(slim));
+    } catch {
+      // ignore
+    }
+    emitLocalBus({ type: "room-sync", roomId, syncData: slim });
+    return slim;
+  }
+
+  await OBR.room.setMetadata({ [ROOM_META_KEY]: slim });
+  emitLocalBus({ type: "room-sync", roomId, syncData: slim });
+  return slim;
+}
+
+// Serialized atomic updater: always merges against latest remote room sync data
+let syncWriteQueue: Promise<unknown> = Promise.resolve();
+
+export function updateRoomSyncData(
+  updater: (prev: RedSuiteRoomSyncData) => RedSuiteRoomSyncData
+): Promise<RedSuiteRoomSyncData> {
+  const run = async (): Promise<RedSuiteRoomSyncData> => {
+    const latest = await loadRoomSyncData({ migrateLegacy: false });
+    const next = sanitizeRoomSyncData(updater(latest));
+    return await saveRoomSyncData(next);
+  };
+  const task = syncWriteQueue.then(run, run);
+  syncWriteQueue = task.catch(() => {});
+  return task;
+}
+
+export async function loadRoomData(): Promise<RedSuiteRoomData> {
+  const roomId = getStorageRoomId();
+  const syncData = await loadRoomSyncData({ migrateLegacy: true });
+  const characters = loadCharactersLocal(roomId);
+  const diceLog = loadDiceLogLocal(roomId);
+  return {
+    ...syncData,
+    characters,
+    diceLog,
+  };
+}
+
+export function mergeRoomData(saved: Partial<RedSuiteRoomData>): RedSuiteRoomData {
+  const roomId = getStorageRoomId();
+  const syncData = mergeRoomSyncData(saved);
+  return {
+    ...syncData,
+    characters: Array.isArray(saved.characters) ? saved.characters : loadCharactersLocal(roomId),
+    diceLog: Array.isArray(saved.diceLog) ? saved.diceLog : loadDiceLogLocal(roomId),
   };
 }
 
@@ -446,7 +761,7 @@ export async function openQuickDock(): Promise<void> {
     await OBR.popover.open({
       id: DOCK_POPOVER_ID,
       url: `${import.meta.env.BASE_URL}?mode=dock`,
-      width: 528,
+      width: 472,
       height: 50,
       anchorReference: "POSITION",
       anchorPosition: pos,
@@ -747,37 +1062,6 @@ export async function clearTacticalTemplatesOnMap(): Promise<void> {
   }
 }
 
-export function getLocalAudioPrefs(): { volume: number; muted: boolean } {
-  try {
-    const raw = localStorage.getItem(LOCAL_AUDIO_STORAGE_KEY);
-    if (raw) {
-      const p = JSON.parse(raw);
-      return {
-        volume: typeof p.volume === "number" ? Math.max(0, Math.min(1, p.volume)) : 0.45,
-        muted: Boolean(p.muted),
-      };
-    }
-  } catch {
-    // ignore
-  }
-  return { volume: 0.45, muted: false };
-}
-
-export async function setLocalAudioPrefs(prefs: { volume: number; muted: boolean }): Promise<void> {
-  try {
-    localStorage.setItem(LOCAL_AUDIO_STORAGE_KEY, JSON.stringify(prefs));
-  } catch {
-    // ignore
-  }
-  if (OBR.isAvailable) {
-    try {
-      await OBR.broadcast.sendMessage(CHANNEL_LOCAL_AUDIO, prefs, { destination: "LOCAL" });
-    } catch {
-      // ignore
-    }
-  }
-}
-
 // =========================================================
 // Token Overlays: Cyberpunk HP Bar, SP/Wound Label, Status Badges & Tactical Auras
 // =========================================================
@@ -810,8 +1094,22 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
     >();
 
     if (showBar || showText) {
+      // Prefer active combatant HP/SP first so duplicate NPC tokens keep independent map HP bars
+      for (const c of data.combat.combatants) {
+        if (c.tokenId && !hiddenSet.has(c.tokenId) && tokenMap.has(c.tokenId)) {
+          desired.set(c.tokenId, {
+            hp: c.currentHp,
+            maxHp: c.maxHp,
+            headSp: c.headSp,
+            bodySp: c.bodySp,
+            visible: !c.hidden && (tokenMap.get(c.tokenId)?.visible ?? true),
+            isNpc: Boolean(c.isNpc),
+          });
+        }
+      }
+
       for (const [tokenId, charId] of Object.entries(data.tokenLinks)) {
-        if (hiddenSet.has(tokenId)) continue;
+        if (hiddenSet.has(tokenId) || desired.has(tokenId)) continue;
         const token = tokenMap.get(tokenId);
         const char = data.characters.find((c) => c.id === charId);
         if (token && char) {
@@ -823,24 +1121,6 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
             bodySp: char.armor.bodySp,
             visible: token.visible,
             isNpc: Boolean(char.isNpc),
-          });
-        }
-      }
-
-      for (const c of data.combat.combatants) {
-        if (
-          c.tokenId &&
-          !hiddenSet.has(c.tokenId) &&
-          tokenMap.has(c.tokenId) &&
-          !desired.has(c.tokenId)
-        ) {
-          desired.set(c.tokenId, {
-            hp: c.currentHp,
-            maxHp: c.maxHp,
-            headSp: c.headSp,
-            bodySp: c.bodySp,
-            visible: !c.hidden && (tokenMap.get(c.tokenId)?.visible ?? true),
-            isNpc: Boolean(c.isNpc),
           });
         }
       }
@@ -1181,7 +1461,8 @@ export function buildCombatantFromCharacter(
     tokenId: token?.id,
     characterId: char.id,
     name: token ? token.name : char.handle,
-    avatarUrl: token?.imageUrl || char.avatarUrl,
+    // Omit token imageUrl here to keep OBR room metadata tiny; HUD resolves token portrait live
+    avatarUrl: token ? undefined : char.avatarUrl,
     ref: char.stats.REF,
     roll: rollResult?.roll,
     initiative: rollResult ? rollResult.total : char.stats.REF,

@@ -1,35 +1,25 @@
 import React, { useState } from "react";
 import {
   Play,
-  Pause,
-  Plus,
-  Trash2,
-  Volume2,
-  VolumeX,
   Eye,
   Film,
   PanelTop,
   PanelBottom,
-  Repeat,
   RotateCcw,
   Send,
 } from "lucide-react";
-import { MusicState } from "../types/red";
 import {
   broadcastSyncViewport,
   broadcastTransition,
   closeInitiativeHud,
   closeQuickDock,
   closeQuickSearch,
-  getLocalAudioPrefs,
   openInitiativeHud,
   openQuickDock,
   openQuickSearch,
   resetAllPopoverPositions,
-  setLocalAudioPrefs,
   TransitionPayload,
 } from "../services/obrBridge";
-import { uid } from "../utils/redRules";
 
 interface TransitionTemplate {
   id: NonNullable<TransitionPayload["variant"]>;
@@ -91,23 +81,15 @@ const TRANSITION_TEMPLATES: TransitionTemplate[] = [
   },
 ];
 
-interface MusicAndGmPanelProps {
-  music: MusicState;
+interface GmControlPanelProps {
   playerRole: "GM" | "PLAYER";
-  onUpdateMusic: (patch: Partial<MusicState>) => Promise<void>;
   onLog: (msg: string) => void;
 }
 
-export const MusicAndGmPanel: React.FC<MusicAndGmPanelProps> = ({
-  music,
+export const GmControlPanel: React.FC<GmControlPanelProps> = ({
   playerRole,
-  onUpdateMusic,
   onLog,
 }) => {
-  const [audioPrefs, setAudioPrefs] = useState(getLocalAudioPrefs);
-  const [newTitle, setNewTitle] = useState("");
-  const [newUrl, setNewUrl] = useState("");
-
   // Transition editor state (selecting a template populates this without mutating the template)
   const [selectedTplId, setSelectedTplId] =
     useState<NonNullable<TransitionPayload["variant"]>>("combat");
@@ -129,32 +111,6 @@ export const MusicAndGmPanel: React.FC<MusicAndGmPanelProps> = ({
   };
 
   const isGm = playerRole === "GM";
-
-  const handleVolumeChange = async (volume: number) => {
-    const next = { ...audioPrefs, volume, muted: volume === 0 ? true : audioPrefs.muted };
-    setAudioPrefs(next);
-    await setLocalAudioPrefs(next);
-  };
-
-  const handleToggleMute = async () => {
-    const next = { ...audioPrefs, muted: !audioPrefs.muted };
-    setAudioPrefs(next);
-    await setLocalAudioPrefs(next);
-  };
-
-  const handleAddTrack = async () => {
-    const url = newUrl.trim();
-    if (!url) return;
-    const title = newTitle.trim() || "自定义音轨";
-    const track = { id: uid("bgm"), title, url, category: "自定义" };
-    await onUpdateMusic({
-      tracks: [...music.tracks, track],
-      currentTrackId: music.currentTrackId || track.id,
-    });
-    setNewTitle("");
-    setNewUrl("");
-    onLog(`已添加背景音乐：${title}`);
-  };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -394,151 +350,6 @@ export const MusicAndGmPanel: React.FC<MusicAndGmPanelProps> = ({
           </div>
         </div>
       )}
-
-      {/* Shared Background Music Player */}
-      <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <div className="card-title">
-          <span>共享背景音乐 · SHARED BGM</span>
-          <button
-            className={`btn btn-sm ${music.loop ? "btn-cyan" : ""}`}
-            onClick={() => onUpdateMusic({ loop: !music.loop })}
-            title="循环播放"
-          >
-            <Repeat size={11} /> {music.loop ? "循环开" : "循环关"}
-          </button>
-        </div>
-
-        {/* Local volume */}
-        <div className="row">
-          <button className="btn btn-icon" onClick={handleToggleMute}>
-            {audioPrefs.muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
-          </button>
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={audioPrefs.muted ? 0 : audioPrefs.volume}
-            onChange={(e) => handleVolumeChange(parseFloat(e.target.value))}
-            style={{ flex: 1, accentColor: "var(--red-bright)" }}
-          />
-          <span
-            style={{
-              fontFamily: "var(--font-mono)",
-              fontSize: 11,
-              width: 36,
-              textAlign: "right",
-              color: "var(--text-muted)",
-            }}
-          >
-            {audioPrefs.muted ? "0%" : `${Math.round(audioPrefs.volume * 100)}%`}
-          </span>
-        </div>
-
-        {/* Track list */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-          {music.tracks.map((track) => {
-            const isCurrent = music.currentTrackId === track.id;
-            const isPlayingThis = isCurrent && music.isPlaying;
-            return (
-              <div
-                key={track.id}
-                className="row-between"
-                style={{
-                  padding: "6px 8px",
-                  borderRadius: 6,
-                  background: isCurrent ? "rgba(230, 25, 46, 0.14)" : "var(--bg-input)",
-                  border: `1px solid ${isCurrent ? "var(--border-red)" : "var(--border)"}`,
-                }}
-              >
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div
-                    style={{
-                      fontSize: 12,
-                      fontWeight: 700,
-                      whiteSpace: "nowrap",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {track.title}
-                  </div>
-                  <div
-                    style={{
-                      fontSize: 10,
-                      color: "var(--text-dim)",
-                      whiteSpace: "nowrap",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {track.url}
-                  </div>
-                </div>
-
-                <div className="row" style={{ gap: 4 }}>
-                  <button
-                    className={`btn btn-icon ${isPlayingThis ? "btn-primary" : "btn-cyan"}`}
-                    onClick={() =>
-                      onUpdateMusic({
-                        currentTrackId: track.id,
-                        isPlaying: isPlayingThis ? false : true,
-                      })
-                    }
-                    title={isPlayingThis ? "暂停全房播放" : "全房播放此曲目"}
-                  >
-                    {isPlayingThis ? <Pause size={12} /> : <Play size={12} />}
-                  </button>
-                  {isGm && (
-                    <button
-                      className="btn btn-ghost btn-icon"
-                      onClick={() =>
-                        onUpdateMusic({
-                          tracks: music.tracks.filter((t) => t.id !== track.id),
-                          currentTrackId: isCurrent ? null : music.currentTrackId,
-                          isPlaying: isCurrent ? false : music.isPlaying,
-                        })
-                      }
-                      title="移除曲目"
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Add Custom Track */}
-        {isGm && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 5, marginTop: 4 }}>
-            <div className="grid-2">
-              <input
-                className="input"
-                placeholder="曲目名称"
-                value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
-              />
-              <input
-                className="input"
-                placeholder="音频直链 (.mp3 / .ogg)"
-                value={newUrl}
-                onChange={(e) => setNewUrl(e.target.value)}
-              />
-            </div>
-            <div className="row" style={{ justifyContent: "flex-end" }}>
-              <button
-                className="btn btn-sm"
-                disabled={!newUrl.trim()}
-                onClick={handleAddTrack}
-              >
-                <Plus size={12} /> 添加音频链接
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
     </div>
   );
 };

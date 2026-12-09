@@ -1,7 +1,7 @@
 # Cyberpunk RED Suite · 项目交接包（Handover Package）
 
-> 生成时间：2026-12-09  
-> 当前线上稳定版本：**`v3.5.5`**  
+> 生成时间：2026-12-10  
+> 当前线上稳定版本：**`v3.6.0`**  
 > Git `main` HEAD：**`439d816`**（工作区干净）  
 > Git `gh-pages` HEAD：**`72109e0`**
 
@@ -50,7 +50,6 @@ flowchart LR
   BG -->|进房自动打开| SEARCH["?mode=search<br/>右上角快速搜索栏"]
   BG -->|注册右键菜单| CTX["Token 右键菜单<br/>战斗 / 受击 / 状态 / 血条 / 角色卡"]
   BG -->|注册右侧工具栏| TOOL["RED 战术范围模板<br/>手雷 / 霰弹 / 烟雾"]
-  BG -->|持久化 audio| BGM["全房共享背景音乐"]
   DOCK -->|按标签打开| PANEL["?mode=panel&tab=...<br/>工作台主面板"]
   CTX -->|快捷弹窗| QUICK["?mode=quick-damage / quick-status"]
   PANEL -->|广播转场| TRANS["?mode=transition<br/>6 种赛博红转场横幅"]
@@ -60,9 +59,9 @@ flowchart LR
 
 | URL 参数 | 渲染组件 | 用途 |
 | --- | --- | --- |
-| 默认 / `?mode=panel&tab=<tab>&charId=<id>` | `App.tsx` | 主工作台（`characters` / `bestiary` / `dice` / `wiki` / `tokens` / `music`） |
+| 默认 / `?mode=panel&tab=<tab>&charId=<id>` | `App.tsx` | 主工作台（`characters` / `bestiary` / `dice` / `wiki` / `tokens` / `gm`） |
 | `?mode=hud` | `InitiativeHud.tsx` | 顶部横排立绘先攻悬浮窗（可收起、可拖拽、显示血量） |
-| `?mode=dock` | `QuickDock.tsx` | 左下角紧凑快捷栏（528px 单行胶囊，可收起至 86px、可拖拽） |
+| `?mode=dock` | `QuickDock.tsx` | 左下角紧凑快捷栏（472px 单行胶囊，可收起至 86px、可拖拽） |
 | `?mode=search` | `QuickSearchBar.tsx` | 右上角快速搜索浮窗（可收起至 76px、可拖拽） |
 | `?mode=transition&title=...&subtitle=...&kicker=...&duration=...&variant=...` | `TransitionOverlay.tsx` | 全房转场横幅（播放完自动关闭） |
 | `?mode=quick-damage&tokenId=...` | `QuickTokenPopover.tsx` | 右键 Token 弹出的快速受击 / 治疗 / 修甲结算窗 |
@@ -73,7 +72,7 @@ flowchart LR
 ## 4. 代码目录与文件职责
 
 - **配置与入口**
-  - `public/manifest.json` — Owlbear Rodeo 扩展清单（含 `background_url` 与 `autoplay` 权限，当前 `v3.5.5`）
+  - `public/manifest.json` — Owlbear Rodeo 扩展清单（含 `background_url`，已移除 `autoplay` 与音乐功能，当前 `v3.6.0`）
   - `public/icon.svg` & `public/icons/*.svg` — 扩展图标、工具栏与右键菜单图标（`damage` / `hpbar` / `sheet` / `status` / `template` / `trash`）
   - `index.html` / `background.html` — 主页面与后台页 HTML 入口
   - `vite.config.ts` — 多入口打包与 `manifest.json` 子路径自动重写插件
@@ -100,7 +99,7 @@ flowchart LR
   - `src/components/DicePanel.tsx` — RED 1d10 检定 + Nd6 伤害 + GM 暗骰 + 全房历史
   - `src/components/RulesWikiPanel.tsx` — 射程 DV / 致命伤（含 2d6 抽伤） / 护甲 / 核心公式速查
   - `src/components/TokenSyncPanel.tsx` — 地图 Token 绑定、赛博血条全局/单体开关、NPC 隐藏精确 HP 开关、战术光环、全部参战
-  - `src/components/MusicAndGmPanel.tsx` — 浮窗开关与重置位置、GM 同步视口、6 套可临时自定义的 RED 转场编辑器、共享 BGM 播放器
+  - `src/components/GmControlPanel.tsx` — 浮窗开关与重置位置、GM 同步视口、6 套可临时自定义的 RED 转场编辑器（已移除背景音乐）
   - `src/components/DamagePopover.tsx` — 可复用 RED 受击/治疗/修甲结算组件
   - `src/components/QuickTokenPopover.tsx` — 右键 Token 快速受击与状态标记小窗
   - `src/components/TransitionOverlay.tsx` — 6 套赛博风格转场动效横幅
@@ -136,16 +135,16 @@ flowchart LR
 
 | 键 / 频道 | 位置 | 说明 |
 | --- | --- | --- |
-| `com.redsuite.obr/room-data` | `OBR.room` metadata | 房间全量状态（`characters`、`combat`、`tokenLinks`、`tokenAuras`、`tokenStatuses`、`diceLog`、`settings`、`music`） |
+| `com.redsuite.obr/room-data` | `OBR.room` metadata | 极简房间同步状态（仅 `combat`、`tokenLinks`、`tokenAuras`、`tokenStatuses`、`settings`，不含角色卡/骰子历史/长头像 URL，严格控制在 1–2KB 以内避免触及 OBR 16KB 房间上限） |
+| `obr_red_characters_v2_<roomId>` | `localStorage` + `BroadcastChannel` | GM 角色卡库本地持久化（按房间 ID 隔离，5MB+ 容量，跨浮窗毫秒级同步；首次加载自动迁移旧版房间元数据并瘦身） |
+| `obr_red_dicelog_v2_<roomId>` | `localStorage` + `OBR.broadcast` | 掷骰历史记录（占房间元数据 0 字节，远端掷骰通过广播实时入库） |
 | `com.redsuite.obr/token-overlay` & `.../token-overlay-part` | `OBR.scene.items` metadata | 标记挂载在 Token 上的附件（`bar-bg`、`bar-fill`、`label`、`status-label`、`tactical-aura`） |
 | `com.redsuite.obr/tactical-template` | `OBR.scene.items` metadata | 标记右侧工具放置的战术范围模板 |
 | `com.redsuite.obr/viewport-sync` | `OBR.broadcast` (`REMOTE`) | GM 视角同步 `{ position, scale }` |
 | `com.redsuite.obr/transition` | `OBR.broadcast` (`REMOTE`) + 本地直显 | 全房转场横幅 `TransitionPayload` |
 | `com.redsuite.obr/dice-roll` | `OBR.broadcast` (`REMOTE`) + 本地直显 | 全房公开掷骰结果播报 `DiceRollRecord` |
-| `com.redsuite.obr/local-audio` | `OBR.broadcast` (`LOCAL`) | 面板与 `background.ts` 之间的本地音量/静音同步 |
 | `obr_red_popover_pos_v1_<hud\|dock\|search>` | `localStorage` | 三大浮窗各自拖动后的 `{ left, top }` 位置记忆 |
-| `obr_cyberpunk_red_local_audio_v1` | `localStorage` | 本地 BGM 音量与静音偏好 |
-| `obr_cyberpunk_red_suite_v1` | `localStorage` | 非 OBR 独立浏览器预览模式下的状态持久化 |
+| `obr_red_sync_v2_standalone` | `localStorage` | 非 OBR 独立浏览器预览模式下的同步状态持久化 |
 
 ---
 
