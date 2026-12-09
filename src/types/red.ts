@@ -125,7 +125,6 @@ export interface RedSuiteSettings {
   autoCenterCamera: boolean;
   gmOnlyEdit: boolean;
   timeStop: boolean;
-  playersCanToggleDoors: boolean;
   hideNpcExactHp: boolean;
 }
 
@@ -136,16 +135,6 @@ export type TokenStatusId =
   | "stunned"
   | "blinded"
   | "stealth";
-
-export type LightMode = "normal" | "soft";
-
-export interface TokenLightConfig {
-  enabled: boolean;
-  mode: LightMode; // "normal" = 明亮正常光, "soft" = 柔和微光
-  radiusMeters: number; // e.g., 12m (6 grid squares in CPR where 1 square = 2m)
-  color: string;
-  revealFog: boolean;
-}
 
 export interface TokenAuraConfig {
   enabled: boolean;
@@ -174,7 +163,6 @@ export interface RedSuiteRoomData {
   characters: RedCharacter[];
   combat: CombatState;
   tokenLinks: Record<string, string>; // tokenId -> characterId
-  tokenLights: Record<string, TokenLightConfig>; // tokenId -> light config
   tokenAuras: Record<string, TokenAuraConfig>; // tokenId -> tactical circle aura
   tokenStatuses: Record<string, TokenStatusId[]>; // tokenId -> active status markers
   diceLog: DiceRollRecord[];

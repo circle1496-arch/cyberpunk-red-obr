@@ -9,17 +9,14 @@ import {
   Swords,
   Eye,
   EyeOff,
-  Sun,
   CircleDot,
 } from "lucide-react";
 import {
   DamageLocation,
-  LightMode,
   RedCharacter,
   RedSuiteSettings,
   SceneTokenInfo,
   TokenAuraConfig,
-  TokenLightConfig,
 } from "../types/red";
 import { calcMaxHp, getWoundState, ROLE_INFO } from "../utils/redRules";
 import { DamagePopover } from "./DamagePopover";
@@ -29,13 +26,11 @@ interface TokenSyncPanelProps {
   tokens: SceneTokenInfo[];
   characters: RedCharacter[];
   tokenLinks: Record<string, string>;
-  tokenLights: Record<string, TokenLightConfig>;
   tokenAuras: Record<string, TokenAuraConfig>;
   settings: RedSuiteSettings;
   onRefreshTokens: () => Promise<void>;
   onLinkToken: (tokenId: string, characterId: string | null) => Promise<void>;
   onToggleTokenBar: (tokenId: string) => Promise<void>;
-  onUpdateTokenLight: (tokenId: string, cfg: TokenLightConfig | null) => Promise<void>;
   onUpdateTokenAura: (tokenId: string, cfg: TokenAuraConfig | null) => Promise<void>;
   onUpdateSettings: (patch: Partial<RedSuiteSettings>) => Promise<void>;
   onFocusToken: (tokenId?: string) => Promise<void>;
@@ -54,13 +49,11 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
   tokens,
   characters,
   tokenLinks,
-  tokenLights,
   tokenAuras,
   settings,
   onRefreshTokens,
   onLinkToken,
   onToggleTokenBar,
-  onUpdateTokenLight,
   onUpdateTokenAura,
   onUpdateSettings,
   onFocusToken,
@@ -117,31 +110,16 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
           <span>战斗切换回合时自动居中镜头到当前行动 Token</span>
         </label>
 
-        <div style={{ borderTop: "1px solid var(--border)", paddingTop: 6, display: "flex", flexDirection: "column", gap: 6 }}>
-          <div style={{ fontSize: 11, fontWeight: 700, color: "var(--amber)" }}>
-            GM 玩家权限策略
-          </div>
-          <label className="row" style={{ fontSize: 12, cursor: "pointer" }}>
-            <input
-              type="checkbox"
-              checked={settings.playersCanToggleDoors}
-              onChange={(e) =>
-                onUpdateSettings({ playersCanToggleDoors: e.target.checked })
-              }
-            />
-            <span>允许玩家自行右键 / 点击地图门开关门</span>
-          </label>
-          <label className="row" style={{ fontSize: 12, cursor: "pointer" }}>
-            <input
-              type="checkbox"
-              checked={settings.hideNpcExactHp}
-              onChange={(e) =>
-                onUpdateSettings({ hideNpcExactHp: e.target.checked })
-              }
-            />
-            <span>隐藏 NPC 地图标签精确 HP 数字（仅显示健康/重伤/濒死）</span>
-          </label>
-        </div>
+        <label className="row" style={{ fontSize: 12, cursor: "pointer" }}>
+          <input
+            type="checkbox"
+            checked={settings.hideNpcExactHp}
+            onChange={(e) =>
+              onUpdateSettings({ hideNpcExactHp: e.target.checked })
+            }
+          />
+          <span>隐藏 NPC 地图标签精确 HP 数字（仅显示健康/重伤/濒死）</span>
+        </label>
 
         {!isObr && (
           <div style={{ fontSize: 11, color: "var(--amber)" }}>
@@ -210,34 +188,6 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
                 </div>
 
                 <div className="row" style={{ gap: 3 }}>
-                  <button
-                    className={`btn btn-icon ${
-                      tokenLights?.[tok.id]?.enabled ? "btn-primary" : "btn-ghost"
-                    }`}
-                    title={
-                      tokenLights?.[tok.id]?.enabled
-                        ? `随身光源已开启 (${
-                            tokenLights[tok.id].mode === "soft" ? "柔光" : "正常光"
-                          } ${tokenLights[tok.id].radiusMeters}m，点击关闭)`
-                        : "开启 12m 随身光源（受墙和门阻挡）"
-                    }
-                    onClick={() =>
-                      onUpdateTokenLight(
-                        tok.id,
-                        tokenLights?.[tok.id]?.enabled
-                          ? null
-                          : {
-                              enabled: true,
-                              mode: "normal",
-                              radiusMeters: 12,
-                              color: "#00E5FF",
-                              revealFog: true,
-                            }
-                      )
-                    }
-                  >
-                    <Sun size={13} />
-                  </button>
                   <button
                     className={`btn btn-icon ${
                       tokenAuras?.[tok.id]?.enabled ? "btn-cyan" : "btn-ghost"
@@ -329,68 +279,6 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
                   ))}
                 </select>
               </div>
-
-              {/* Token Light Mode (Normal / Soft), Radius & Fog Selector */}
-              {tokenLights?.[tok.id]?.enabled && (
-                <div
-                  className="row-between wrap"
-                  style={{
-                    fontSize: 11,
-                    padding: "5px 7px",
-                    borderRadius: 6,
-                    background: "rgba(0, 229, 255, 0.08)",
-                    border: "1px solid rgba(0, 229, 255, 0.28)",
-                    gap: 6,
-                  }}
-                >
-                  <div className="row" style={{ gap: 4 }}>
-                    <Sun size={12} style={{ color: "var(--cyan)" }} />
-                    <select
-                      className="select"
-                      style={{ width: 74, padding: "2px 4px", fontSize: 11 }}
-                      value={tokenLights[tok.id].mode || "normal"}
-                      onChange={(e) =>
-                        onUpdateTokenLight(tok.id, {
-                          ...tokenLights[tok.id],
-                          mode: e.target.value as LightMode,
-                        })
-                      }
-                    >
-                      <option value="normal">正常光</option>
-                      <option value="soft">柔光</option>
-                    </select>
-                    <select
-                      className="select"
-                      style={{ width: 64, padding: "2px 4px", fontSize: 11 }}
-                      value={tokenLights[tok.id].radiusMeters}
-                      onChange={(e) =>
-                        onUpdateTokenLight(tok.id, {
-                          ...tokenLights[tok.id],
-                          radiusMeters: parseInt(e.target.value, 10) || 12,
-                        })
-                      }
-                    >
-                      <option value={6}>6m</option>
-                      <option value={12}>12m</option>
-                      <option value={20}>20m</option>
-                      <option value={30}>30m</option>
-                    </select>
-                  </div>
-                  <label className="row" style={{ cursor: "pointer", gap: 4 }}>
-                    <input
-                      type="checkbox"
-                      checked={tokenLights[tok.id].revealFog}
-                      onChange={(e) =>
-                        onUpdateTokenLight(tok.id, {
-                          ...tokenLights[tok.id],
-                          revealFog: e.target.checked,
-                        })
-                      }
-                    />
-                    <span>照亮迷雾</span>
-                  </label>
-                </div>
-              )}
 
               {/* Token Tactical Aura Selector */}
               {tokenAuras?.[tok.id]?.enabled && (

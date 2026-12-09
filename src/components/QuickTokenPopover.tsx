@@ -1,5 +1,5 @@
 import React from "react";
-import { Sun, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useRedSuite } from "../hooks/useRedSuite";
 import { DamagePopover } from "./DamagePopover";
 import { calcMaxHp } from "../utils/redRules";
@@ -107,9 +107,8 @@ export const QuickTokenPopover: React.FC<QuickTokenPopoverProps> = ({
     );
   }
 
-  // Quick Status + Light toggle
+  // Quick Status toggle
   const activeStatuses = suite.data.tokenStatuses?.[tokenId] || [];
-  const light = suite.data.tokenLights?.[tokenId];
 
   return (
     <div style={{ padding: 10, display: "flex", flexDirection: "column", gap: 8 }}>
@@ -138,43 +137,6 @@ export const QuickTokenPopover: React.FC<QuickTokenPopoverProps> = ({
             </button>
           );
         })}
-      </div>
-
-      <div
-        className="row-between"
-        style={{
-          paddingTop: 6,
-          borderTop: "1px solid var(--border)",
-        }}
-      >
-        <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-          <Sun size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />
-          光源 (
-          {light?.enabled
-            ? `${light.mode === "soft" ? "柔光" : "正常光"} ${light.radiusMeters}m`
-            : "关"}
-          )
-        </span>
-        <button
-          className={`btn btn-sm ${light?.enabled ? "btn-cyan" : ""}`}
-          onClick={() => {
-            if (!light?.enabled) {
-              suite.updateTokenLight(tokenId, {
-                enabled: true,
-                mode: "normal",
-                radiusMeters: 12,
-                color: "#00E5FF",
-                revealFog: true,
-              });
-            } else if (light.mode === "normal") {
-              suite.updateTokenLight(tokenId, { ...light, mode: "soft" });
-            } else {
-              suite.updateTokenLight(tokenId, null);
-            }
-          }}
-        >
-          {!light?.enabled ? "开正常光" : light.mode === "normal" ? "切柔光" : "关闭"}
-        </button>
       </div>
     </div>
   );

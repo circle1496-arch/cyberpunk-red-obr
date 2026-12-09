@@ -51,7 +51,7 @@ export const App: React.FC = () => {
           <div className="brand-badge">R</div>
           <div>
             <div className="brand-title">Cyberpunk RED Suite</div>
-            <div className="brand-sub">角色卡 · 图鉴 · 骰子 · 速查 · 光源血条</div>
+            <div className="brand-sub">角色卡 · 图鉴 · 骰子 · 速查 · 血条联动</div>
           </div>
         </div>
         <div className="row" style={{ gap: 6 }}>
@@ -114,7 +114,7 @@ export const App: React.FC = () => {
           onClick={() => setTab("tokens")}
         >
           <Link2 size={12} />
-          <span>血条/光</span>
+          <span>血条</span>
         </button>
 
         <button
@@ -175,13 +175,11 @@ export const App: React.FC = () => {
             tokens={suite.sceneTokens}
             characters={suite.data.characters}
             tokenLinks={suite.data.tokenLinks}
-            tokenLights={suite.data.tokenLights || {}}
             tokenAuras={suite.data.tokenAuras || {}}
             settings={suite.data.settings}
             onRefreshTokens={suite.refreshTokens}
             onLinkToken={suite.linkTokenToCharacter}
             onToggleTokenBar={suite.toggleTokenBarVisibility}
-            onUpdateTokenLight={suite.updateTokenLight}
             onUpdateTokenAura={suite.updateTokenAura}
             onUpdateSettings={suite.updateSettings}
             onFocusToken={suite.focusTokenOnMap}

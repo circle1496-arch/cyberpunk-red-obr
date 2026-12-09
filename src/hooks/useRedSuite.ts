@@ -9,7 +9,6 @@ import {
   RedSuiteRoomData,
   SceneTokenInfo,
   TokenAuraConfig,
-  TokenLightConfig,
   TokenStatusId,
 } from "../types/red";
 import {
@@ -651,21 +650,6 @@ export function useRedSuite() {
     await commitData((prev) => ({ ...prev, diceLog: [] }));
   }, [commitData]);
 
-  const updateTokenLight = useCallback(
-    async (tokenId: string, config: TokenLightConfig | null) => {
-      await commitData((prev) => {
-        const nextLights = { ...(prev.tokenLights || {}) };
-        if (!config || !config.enabled) {
-          delete nextLights[tokenId];
-        } else {
-          nextLights[tokenId] = config;
-        }
-        return { ...prev, tokenLights: nextLights };
-      });
-    },
-    [commitData]
-  );
-
   const updateTokenAura = useCallback(
     async (tokenId: string, config: TokenAuraConfig | null) => {
       await commitData((prev) => {
@@ -740,7 +724,6 @@ export function useRedSuite() {
     updateMusic,
     recordDiceRoll,
     clearDiceLog,
-    updateTokenLight,
     updateTokenAura,
     toggleTokenStatus,
     toggleTimeStop,
