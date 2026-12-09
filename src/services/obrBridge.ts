@@ -113,14 +113,22 @@ export async function loadRoomData(): Promise<RedSuiteRoomData> {
     return createDefaultRoomData();
   }
 
-  const meta = await OBR.room.getMetadata();
-  const saved = meta[ROOM_META_KEY] as Partial<RedSuiteRoomData> | undefined;
-  if (!saved) {
-    const initial = createDefaultRoomData();
-    await OBR.room.setMetadata({ [ROOM_META_KEY]: initial });
-    return initial;
+  try {
+    const meta = await OBR.room.getMetadata();
+    const saved = meta[ROOM_META_KEY] as Partial<RedSuiteRoomData> | undefined;
+    if (!saved) {
+      const initial = createDefaultRoomData();
+      try {
+        await OBR.room.setMetadata({ [ROOM_META_KEY]: initial });
+      } catch {
+        // non-GM players may not be allowed to initialize room metadata
+      }
+      return initial;
+    }
+    return mergeRoomData(saved);
+  } catch {
+    return createDefaultRoomData();
   }
-  return mergeRoomData(saved);
 }
 
 export async function saveRoomData(data: RedSuiteRoomData): Promise<void> {
@@ -136,7 +144,7 @@ export async function saveRoomData(data: RedSuiteRoomData): Promise<void> {
   await OBR.room.setMetadata({ [ROOM_META_KEY]: data });
 }
 
-function mergeRoomData(saved: Partial<RedSuiteRoomData>): RedSuiteRoomData {
+export function mergeRoomData(saved: Partial<RedSuiteRoomData>): RedSuiteRoomData {
   const def = createDefaultRoomData();
   return {
     characters: Array.isArray(saved.characters) ? saved.characters : def.characters,

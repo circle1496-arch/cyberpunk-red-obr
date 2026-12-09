@@ -21,6 +21,7 @@ import {
   getSelectedSceneTokens,
   isObrAvailable,
   loadRoomData,
+  mergeRoomData,
   notifyUser,
   ROOM_META_KEY,
   saveRoomData,
@@ -83,41 +84,48 @@ export function useRedSuite() {
 
       OBR.onReady(async () => {
         setIsObr(true);
-        const role = await OBR.player.getRole();
-        setPlayerRole(role);
+        try {
+          const role = await OBR.player.getRole();
+          setPlayerRole(role);
 
-        const initial = await loadRoomData();
-        setData(initial);
-        await refreshTokens();
-        await syncTokenOverlaysOnScene(initial);
-
-        const unsubRoom = OBR.room.onMetadataChange((meta) => {
-          const incoming = meta[ROOM_META_KEY] as RedSuiteRoomData | undefined;
-          if (incoming) {
-            dataRef.current = incoming;
-            setData(incoming);
-          }
-        });
-
-        const unsubPlayer = OBR.player.onChange((p) => {
-          setPlayerRole(p.role);
-        });
-
-        const unsubSceneReady = OBR.scene.onReadyChange(async (sceneReady) => {
-          if (sceneReady) {
-            await refreshTokens();
-            await syncTokenOverlaysOnScene(dataRef.current);
-          } else {
-            setSceneTokens([]);
-          }
-        });
-
-        const unsubItems = OBR.scene.items.onChange(async () => {
+          const initial = await loadRoomData();
+          dataRef.current = initial;
+          setData(initial);
           await refreshTokens();
-        });
+          await syncTokenOverlaysOnScene(initial);
 
-        cleanupFns = [unsubRoom, unsubPlayer, unsubSceneReady, unsubItems];
-        setReady(true);
+          const unsubRoom = OBR.room.onMetadataChange((meta) => {
+            const incoming = meta[ROOM_META_KEY] as Partial<RedSuiteRoomData> | undefined;
+            if (incoming) {
+              const merged = mergeRoomData(incoming);
+              dataRef.current = merged;
+              setData(merged);
+            }
+          });
+
+          const unsubPlayer = OBR.player.onChange((p) => {
+            setPlayerRole(p.role);
+          });
+
+          const unsubSceneReady = OBR.scene.onReadyChange(async (sceneReady) => {
+            if (sceneReady) {
+              await refreshTokens();
+              await syncTokenOverlaysOnScene(dataRef.current);
+            } else {
+              setSceneTokens([]);
+            }
+          });
+
+          const unsubItems = OBR.scene.items.onChange(async () => {
+            await refreshTokens();
+          });
+
+          cleanupFns = [unsubRoom, unsubPlayer, unsubSceneReady, unsubItems];
+        } catch (err) {
+          console.warn("[RED Suite] OBR init warning:", err);
+        } finally {
+          setReady(true);
+        }
       });
     };
 
