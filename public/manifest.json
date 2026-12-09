@@ -1,0 +1,15 @@
+{
+  "name": "Cyberpunk RED Suite",
+  "version": "1.0.0",
+  "manifest_version": 1,
+  "author": "RED Suite",
+  "description": "赛博朋克红 (Cyberpunk RED) 跑团套件：1d10+REF 自动先攻战斗追踪、RED 角色卡管理与 JSON 导入导出、地图 Token HP/重伤/护甲 SP 联动。",
+  "icon": "/icon.svg",
+  "action": {
+    "title": "Cyberpunk RED Suite",
+    "icon": "/icon.svg",
+    "popover": "/",
+    "height": 640,
+    "width": 440
+  }
+}

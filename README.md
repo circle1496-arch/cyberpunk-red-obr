@@ -1,0 +1,41 @@
+# Cyberpunk RED Suite · Owlbear Rodeo 扩展插件
+
+专为 **赛博朋克红（Cyberpunk RED）** 设计的 [Owlbear Rodeo](https://www.owlbear.rodeo/) 2.0 跑团扩展插件，仿照 Full Suite 紧凑工作台风格构建。
+
+## 核心功能
+
+1. **赛博朋克红自动先攻战斗追踪（`1d10 + REF`）**
+   - 一键全员自动先攻（简化规则：`1d10 + REF`，同值按更高 REF 排序），也支持单人重投或点击先攻值手动微调。
+   - 回合推进与计时（赛博朋克红每轮 3 秒）、切换回合自动居中镜头到当前行动 Token、GM 隐藏 Token 控制。
+   - 支持地图上**右键 Token → 加入 / 移出 RED 战斗**，或选中多个 Token 一键导入。
+
+2. **赛博朋克红角色卡管理 & 通用 JSON 导入导出**
+   - 内置完整 RED 角色卡编辑器：10 项核心属性（INT/REF/DEX/TECH/COOL/WILL/LUCK/MOVE/BODY/EMP）、10 大职业与 NPC/Mook 模板。
+   - 自动按核心规则书公式计算衍生值：
+     - 最大 HP = `10 + 5 × ceil((BODY + WILL) / 2)`（支持 NPC/Mook 自定义覆盖）
+     - 重伤阈值（Seriously Wounded）= `ceil(MaxHP / 2)`，低于阈值自动标示 **重伤 -2**，HP 为 0 自动标示 **濒死**
+     - 死亡豁免 = `BODY`；最大人性 = `EMP × 10`
+   - 支持单张角色卡导出、全量名册备份导出，以及通过上传 `.json` 文件或直接粘贴 JSON 导入。
+
+3. **地图 Token 状态与护甲 SP 联动**
+   - 将场景中的地图 Token 绑定到任意 RED 角色卡，在 Token 下方实时同步渲染 `HP / 重伤 / 头部SP / 躯干SP` 悬浮状态条。
+   - 内置 **RED 受击与护甲削减结算器**：选择受击部位（躯干 / 头部×2 / 无视护甲）与穿甲弹（AP: SP -2），自动计算穿透伤害、削减对应部位护甲 SP，并同步更新角色卡、战斗列表与地图悬浮标签。
+
+## 本地运行与在 Owlbear Rodeo 中加载
+
+```bash
+# 1. 安装依赖
+npm install
+
+# 2. 启动本地开发服务（默认端口 5173，已开启 CORS）
+npm run dev
+```
+
+然后在 Owlbear Rodeo 中加载：
+1. 打开 [Owlbear Rodeo](https://www.owlbear.rodeo/profile) 个人资料页或进入房间。
+2. 点击 **Extensions → Add Custom Extension**。
+3. 填入本地 Manifest 地址：
+   ```text
+   http://localhost:5173/manifest.json
+   ```
+4. 生产部署：运行 `npm run build` 后，将 `dist/` 目录部署到 Vercel / Cloudflare Pages / GitHub Pages 等任意 HTTPS 静态托管，并将 `https://你的域名/manifest.json` 填入 Owlbear Rodeo 即可与全队共享。
