@@ -20,6 +20,7 @@ import {
 } from "../types/red";
 import { calcMaxHp, getWoundState, ROLE_INFO } from "../utils/redRules";
 import { DamagePopover } from "./DamagePopover";
+import { TokenOwnershipPanel } from "./TokenOwnershipPanel";
 
 interface TokenSyncPanelProps {
   isObr: boolean;
@@ -133,6 +134,8 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
           </div>
         )}
       </div>
+
+      {isObr && <TokenOwnershipPanel />}
 
       {/* Token List */}
       {tokens.length === 0 ? (
