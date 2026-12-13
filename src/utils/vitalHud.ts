@@ -13,7 +13,7 @@ export interface Vitals {
 
 export type HudPart =
   | { kind: "path"; id: string; color: string; commands: PathCommand[]; order: number }
-  | { kind: "text"; id: string; color: string; text: string; x: number; y: number; size: number; order: number };
+  | { kind: "text"; id: string; color: string; text: string; x: number; y: number; width: number; height: number; size: number; order: number };
 
 export const HEAD = "#48E7FC";
 export const BODY = "#FFE451";
@@ -54,11 +54,11 @@ export function vitalHud(v: Vitals, bars: boolean, text: boolean, armor: boolean
   const path = (id: string, color: string, commands: PathCommand[], order: number) => {
     if (commands.length) parts.push({ kind: "path", id, color, commands, order });
   };
-  const caption = (id: string, color: string, text: string, x: number, y: number, size: number) =>
-    parts.push({ kind: "text", id, text, x, y, size, color, order: 4 });
   // Cut-corner readouts add contrast even against bright maps. Small tokens get
   // two distinct rows so their text can grow without covering the portrait.
-  const plate = (x: number, y: number, half: number, h: number) => {
+  const caption = (id: string, color: string, text: string, x: number, y: number,
+    half: number, h: number, size: number) => {
+    parts.push({ kind: "text", id, text, x, y, width: 2 * half, height: 2 * h, size, color, order: 4 });
     frame.push([Command.MOVE, x - half, y - h], [Command.LINE, x + half, y - h],
       [Command.LINE, x + half, y + h - 5], [Command.LINE, x + half - 5, y + h],
       [Command.LINE, x - half + 5, y + h], [Command.LINE, x - half, y + h - 5], [Command.CLOSE]);
@@ -104,8 +104,8 @@ export function vitalHud(v: Vitals, bars: boolean, text: boolean, armor: boolean
       }
       if (text) {
         const x = side * (compact ? 39 : 60), y = compact ? 114 : 99;
-        plate(x, y, compact ? 36 : 22, compact ? 14 : 10);
-        caption("vital-" + id + "-value", color, (head ? "头 " : "躯 ") + sp, x, y, compact ? 22 : 15);
+        caption("vital-" + id + "-value", color, (head ? "头 " : "躯 ") + sp, x, y,
+          compact ? 36 : 22, compact ? 14 : 10, compact ? 22 : 15);
       }
     }
   }
@@ -114,9 +114,10 @@ export function vitalHud(v: Vitals, bars: boolean, text: boolean, armor: boolean
     const label = dying ? "濒死" : v.isNpc ? (wounded ? "重伤" : "健康")
       : hpText.length > 5 ? hpText : "HP " + hpText;
     const y = compact ? (armor ? 144 : 114) : (bars || armor ? 111 : 94);
-    plate(0, y, compact ? 60 : 37, compact ? 14 : 10);
-    const size = Math.min(compact ? 22 : 15, (compact ? 184 : 120) / label.length);
-    caption("vital-value", dying ? "#FF6579" : wounded ? "#FFBD69" : "#F4FCFF", label, 0, y, size);
+    // Leave room for the outline and wider fallback fonts on "HP 45/45".
+    const size = Math.min(compact ? 22 : 15, (compact ? 176 : 108) / label.length);
+    caption("vital-value", dying ? "#FF6579" : wounded ? "#FFBD69" : "#F4FCFF", label, 0, y,
+      compact ? 60 : 37, compact ? 14 : 10, size);
   }
   path("vital-frame", INK, frame, 0);
   path("vital-track", "#3D485D", track, 1);

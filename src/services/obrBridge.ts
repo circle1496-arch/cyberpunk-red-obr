@@ -1241,6 +1241,15 @@ export async function clearTacticalTemplatesOnMap(): Promise<void> {
 // =========================================================
 // Token Overlays: Cyberpunk HP Bar, SP/Wound Label, Status Badges & Tactical Auras
 // =========================================================
+// OBR positions TEXT by its top-left corner. CENTER/MIDDLE aligns the glyphs
+// inside that box, so AUTO size at the plate's center shifts the whole label.
+function centeredText(text: string, x: number, y: number, width: number, height: number, size: number) {
+  return buildText().textType("PLAIN").plainText(text)
+    .width(width).height(height).padding(0).lineHeight(1.1)
+    .fontSize(size).fontWeight(800).textAlign("CENTER").textAlignVertical("MIDDLE")
+    .position({ x: x - width / 2, y: y - height / 2 });
+}
+
 export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<void> {
   if (!OBR.isAvailable) return;
 
@@ -1355,11 +1364,9 @@ async function reconcileTokenOverlays(data: RedSuiteRoomData): Promise<void> {
         const builder = part.kind === "path"
           ? buildPath().commands(part.commands).scale(scale).position(token.position)
               .fillColor(part.color).fillOpacity(1).strokeWidth(0).strokeOpacity(0)
-          : buildText().textType("PLAIN").plainText(part.text)
-              .fontSize(part.size * Math.min(scale.x, scale.y)).fontWeight(800)
-              .fillColor(part.color).strokeColor("#090D16").strokeWidth(3 * Math.min(scale.x, scale.y))
-              .textAlign("CENTER").textAlignVertical("MIDDLE")
-              .position({ x: token.position.x + part.x * scale.x, y: token.position.y + part.y * scale.y });
+          : centeredText(part.text, token.position.x + part.x * scale.x, token.position.y + part.y * scale.y,
+              part.width * scale.x, part.height * scale.y, part.size * Math.min(scale.x, scale.y))
+              .fillColor(part.color).strokeColor("#090D16").strokeWidth(3 * Math.min(scale.x, scale.y));
         const item = builder.name("RED · " + part.id).attachedTo(id).layer("ATTACHMENT")
           .disableHit(true).locked(true).disableAttachmentBehavior(["ROTATION"])
           .disableAutoZIndex(true).zIndex(100 + part.order).visible(status.visible)
@@ -1369,7 +1376,6 @@ async function reconcileTokenOverlays(data: RedSuiteRoomData): Promise<void> {
       }
     }
 
-    const activeStatuses=new Map<string,{id:string,text:string,color:string,visible:boolean,position:{x:number,y:number}}>()
     for(const id of new Set([...Object.keys(data.tokenStatuses||{}),...data.combat.combatants.map(c=>c.tokenId),...Object.keys(data.tokenLinks)])){
       if(!id)continue
       const tok=tokenMap.get(id)
@@ -1379,7 +1385,16 @@ async function reconcileTokenOverlays(data: RedSuiteRoomData): Promise<void> {
       const list=labels(data,id,c?.currentHp??ch?.currentHp,c?.maxHp??(ch&&calcMaxHp(ch.stats.BODY,ch.stats.WILL,ch.maxHpOverride)))
       list.forEach((l,i)=>{
         const row=Math.floor(i/3),cols=Math.min(3,list.length-row*3)
-        activeStatuses.set(id+':status-'+i,{...l,id,visible:tok.visible&&!c?.hidden,position:{x:tok.position.x+(i%3-(cols-1)/2)*56,y:tok.position.y-hudScale(tok).y*80-13-row*23}})
+        const part = "status-" + i;
+        const x = tok.position.x + (i % 3 - (cols - 1) / 2) * 56;
+        const y = tok.position.y - hudScale(tok).y * 80 - 13 - row * 23;
+        const item = centeredText(l.text, x, y, 56, 22, 15)
+          .fillColor(l.color).strokeColor("#090911").strokeWidth(4)
+          .attachedTo(id).layer("ATTACHMENT").locked(true).disableHit(true)
+          .disableAttachmentBehavior(["ROTATION"]).disableAutoZIndex(true).zIndex(105)
+          .visible(tok.visible && !c?.hidden)
+          .metadata({ [OVERLAY_META_KEY]: id, [OVERLAY_PART_KEY]: part }).build();
+        instruments.set(id + ":" + part, item);
       })
     }
 
@@ -1394,8 +1409,7 @@ async function reconcileTokenOverlays(data: RedSuiteRoomData): Promise<void> {
       // Remove legacy rectangular bar-bg, bar-fill and label items on first sync.
       const needed =
         (instrument && instrument.type === ov.type && ov.attachedTo === tid) ||
-        (activeAuras.has(tid) && part === "tactical-aura") ||
-        activeStatuses.has(key);
+        (activeAuras.has(tid) && part === "tactical-aura");
 
       if (needed && !existingByKey.has(key)) {
         existingByKey.set(key, ov);
@@ -1414,7 +1428,6 @@ async function reconcileTokenOverlays(data: RedSuiteRoomData): Promise<void> {
       string,
       { width: number; height: number; fillColor: string; strokeColor: string; visible: boolean }
     >();
-    const textUpdates = new Map<string, {position:{x:number,y:number}; text: string; color: string; visible: boolean }>();
     const hudUpdates = new Map<string, Item>();
     for (const [key, target] of instruments) {
       const current = existingByKey.get(key);
@@ -1428,6 +1441,8 @@ async function reconcileTokenOverlays(data: RedSuiteRoomData): Promise<void> {
           JSON.stringify(current.commands) === JSON.stringify(target.commands)
         : isText(target) && isText(current) && current.text.type === "PLAIN" &&
           current.text.plainText === target.text.plainText &&
+          current.text.width === target.text.width && current.text.height === target.text.height &&
+          current.text.style.lineHeight === target.text.style.lineHeight &&
           current.text.style.fillColor === target.text.style.fillColor &&
           current.text.style.fontSize === target.text.style.fontSize;
       if (sameContent && current.visible === target.visible && current.zIndex === target.zIndex &&
@@ -1476,17 +1491,6 @@ async function reconcileTokenOverlays(data: RedSuiteRoomData): Promise<void> {
       }
     }
 
-    for(const [key,st] of activeStatuses){
-      const existing=existingByKey.get(key)
-      if(existing){
-        toUpdateIds.push(existing.id)
-        textUpdates.set(existing.id,st)
-      } else toAdd.push(buildText().textType("PLAIN").plainText(st.text).fontSize(15).fontWeight(800)
-        .textAlign("CENTER").textAlignVertical("MIDDLE").fillColor(st.color).strokeColor("#090911").strokeWidth(4)
-        .position(st.position).attachedTo(st.id).layer("ATTACHMENT").locked(true).disableHit(true).visible(st.visible)
-        .metadata({[OVERLAY_META_KEY]:st.id,[OVERLAY_PART_KEY]:key.slice(st.id.length+1)}).build())
-    }
-
     if (toAdd.length > 0) {
       await OBR.scene.items.addItems(toAdd);
     }
@@ -1501,6 +1505,8 @@ async function reconcileTokenOverlays(data: RedSuiteRoomData): Promise<void> {
             item.rotation = 0;
             item.visible = hud.visible;
             item.zIndex = hud.zIndex;
+            item.disableAutoZIndex = hud.disableAutoZIndex;
+            item.disableAttachmentBehavior = hud.disableAttachmentBehavior;
             if (isPath(item) && isPath(hud)) {
               item.commands = hud.commands;
               item.style = hud.style;
@@ -1521,19 +1527,6 @@ async function reconcileTokenOverlays(data: RedSuiteRoomData): Promise<void> {
             item.visible = sUp.visible;
           }
 
-          const tUp = textUpdates.get(item.id);
-          if (tUp) {
-            if(tUp.position)item.position=tUp.position;
-            const textItem = item as any;
-            if (textItem.text) {
-              textItem.text.type = "PLAIN";
-              textItem.text.plainText = tUp.text;
-              if (textItem.text.style) {
-                textItem.text.style.fillColor = tUp.color;
-              }
-            }
-            item.visible = tUp.visible;
-          }
         }
       });
     }

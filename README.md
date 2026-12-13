@@ -2,9 +2,9 @@
 
 专为 **赛博朋克红（Cyberpunk RED）** 设计的 [Owlbear Rodeo](https://www.owlbear.rodeo/) 2.0 跑团扩展插件，仿照 Full Suite 紧凑工作台风格构建。
 
-## v4.1.0
+## v4.1.1
 
-地图生命值改为下缘圆弧，左右分段弧分别显示头甲和躯甲。GM 可在「血条」页预览并切换显示选项。本版还修复了战术光环残留和窄窗口标题挤压问题。
+地图生命值改为下缘圆弧，左右分段弧分别显示头甲和躯甲。GM 可在「血条」页预览并切换显示选项。v4.1.1 修复了地图上 HP、头甲和躯甲文字偏离底板的问题。GM 刷新房间后，插件会在同步时校正已有标记。
 
 [Owlbear Rodeo 安装清单](https://circle1496-arch.github.io/cyberpunk-red-obr/manifest.json) · [独立预览](https://circle1496-arch.github.io/cyberpunk-red-obr/)
 

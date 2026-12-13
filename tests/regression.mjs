@@ -80,6 +80,46 @@ try {
         const headShape=JSON.stringify(head.commands);
         const bodyShape=JSON.stringify(part("vital-body").commands);
         check(part("vital-head-value").text.plainText==="头 8" && part("vital-body-value").text.plainText==="躯 11","SP labels");
+        // Compare OBR TEXT bounds to the actual cut-corner plates, independently of the SVG preview.
+        function checkPlateCenters() {
+          const frame = part("vital-frame");
+          const ids = ["vital-head-value", "vital-body-value", "vital-value"].filter(id => part(id));
+          const corners = frame.commands;
+          // Plates start with MOVE + LINE, arcs with MOVE + CUBIC.
+          const starts = corners.flatMap(([op], i) =>
+            op === 0 && corners[i + 1]?.[0] === 1 ? [i] : []);
+          check(starts.length === ids.length && ids.length > 0, "one plate per readout");
+          const ctx = document.createElement("canvas").getContext("2d");
+          const near = (a,b) => Math.abs(a-b) < 1e-6;
+          ids.forEach((id, i) => {
+            const { position, text } = part(id);
+            const k = starts[i];
+            const x = j => frame.position.x + corners[k+j][1] * frame.scale.x;
+            const y = j => frame.position.y + corners[k+j][2] * frame.scale.y;
+            check(near(position.x, x(0)) && near(position.y, y(0)) &&
+              near(position.x + text.width, x(1)) && near(position.y + text.height, y(3)),
+              id + " matches plate bounds");
+            check(text.style.textAlign === "CENTER" && text.style.textAlignVertical === "MIDDLE" &&
+              text.style.padding === 0 && text.style.lineHeight * text.style.fontSize <= text.height,
+              id + " centered in text box");
+            ctx.font = text.style.fontWeight + " " + text.style.fontSize + "px Roboto, Arial, sans-serif";
+            check(ctx.measureText(text.plainText).width + text.style.strokeWidth <= text.width,
+              id + " fits on one line: " + [text.plainText, ctx.measureText(text.plainText).width, text.style.strokeWidth, text.width]);
+          });
+        }
+        checkPlateCenters();
+        c.headSp = 11;
+        c.currentHp = c.maxHp = 45;
+        await sync();
+        const old = part("vital-value");
+        old.text.width = old.text.height = "AUTO";
+        old.position = {x:100, y:100 + 111 * 150 / 160};
+        await sync();
+        check(part("vital-value") === old && old.text.plainText === "HP 45/45" &&
+          part("vital-head-value").text.plainText === "头 11" &&
+          part("vital-body-value").text.plainText === "躯 11", "repair v4.1.0 labels in place");
+        checkPlateCenters();
+        c.maxHp = 100;
         c.headSp=0;
         c.currentHp=25;
         f.zIndex=0;
@@ -104,12 +144,14 @@ try {
         await sync();
         check(f.visible && f.style.fillColor==="#FF324E" && JSON.stringify(head.commands)===headShape, "repair");
         check(part("vital-value").text.plainText==="健康", "NPC HP privacy");
+        checkPlateCenters();
         items.splice(items.indexOf(bg),1);
         await sync();
         check(part("vital-frame").zIndex<f.zIndex, "restore missing track behind fill");
         Object.assign(items[0],{image:{width:512,height:512},grid:{dpi:512},scale:{x:-2,y:2}});
         await sync();
         check(f.scale.x===300/160 && part("vital-value").position.y>250,"scaled and mirrored token");
+        checkPlateCenters();
         c.isNpc = false;
         items[0].scale = {x:0.5,y:0.5};
         await sync();
@@ -117,6 +159,7 @@ try {
         check(readout.text.plainText === "500/500" && readout.text.style.fontSize >= 10 &&
           readout.position.y - part("vital-head-value").position.y > readout.text.style.fontSize,
           "small token separates three-digit HP and SP");
+        checkPlateCenters();
         data.settings.showTokenOverlay = false;
         await sync();
         check(!part("vital-value") && !part("vital-head-value") && part("vital-body"), "arcs only");
@@ -127,6 +170,7 @@ try {
         data.settings.showTokenHealthBar=false;
         await sync();
         check(!part("vital-hp")&&part("vital-value"),"text only");
+        checkPlateCenters();
         data.settings.showTokenOverlay=false;
         await sync();
         check(items.length===1,"off");
@@ -162,6 +206,8 @@ try {
             items[4].position.y < items[1].position.y,
           "status",
         );
+        check(items[4].position.x + items[4].text.width / 2 === items[0].position.x,
+          "single status centered above token");
         items[1].text.type = "RICH";
         data.tokenStatuses.token = ["poison"];
         await sync();
