@@ -370,6 +370,91 @@ try {
     assert.deepEqual(errors, []);
     console.log("PASS workbench, skills, team, floor visibility, status, search");
   }
+  {
+    const p = await page();
+    const combatants = Array.from({ length: 8 }, (_, i) => ({
+      id: "c" + i, tokenId: "t" + i, name: ["赤狐", "搬运工", "蓝调"][i] || "夜城佣兵 " + i,
+      isNpc: i !== 1, hidden: i === 4, currentHp: i === 0 ? 5 : 40, maxHp: 40,
+      headSp: 11, bodySp: 11, ref: 6, roll: 3, initiative: 9,
+    }));
+    const data = {
+      combat: { active: true, round: 12, turnIndex: 1, combatants },
+      tokenStatuses: { t0: ["prone", "on_fire", "hold"], t1: ["emp", "stealth"] },
+      timers: { t0: { on_fire: 3 }, t1: { emp: 2 } },
+    };
+    await p.addInitScript(d => localStorage.setItem("obr_red_sync_v2_standalone", JSON.stringify(d)), data);
+    await p.goto(url + "?mode=hud");
+    const cards = p.locator(".hud-card");
+    const current = p.locator(".hud-card-active .hud-name");
+    const row = p.locator(".hud-cards-row");
+    await cards.last().waitFor();
+    assert.equal(await cards.count(), 8);
+    assert.match(await cards.first().locator(".condition-strip").innerText(), /重伤/);
+    assert.match(await cards.first().locator(".condition-strip").getAttribute("title"), /着火3/);
+    assert.ok(await cards.first().getByTitle("左移一位").isDisabled());
+    assert.ok(await cards.last().getByTitle("右移一位").isDisabled());
+    for (const width of [320, 390, 440, 466, 495, 740]) {
+      await p.setViewportSize({ width, height: 200 });
+      await cards.first().getByTitle("右移一位").hover();
+      assert.ok(await p.evaluate(() => {
+        const bar = document.querySelector(".hud-toolbar").getBoundingClientRect();
+        const row = document.querySelector(".hud-cards-row");
+        return bar.left >= 0 && bar.right <= innerWidth && row.getBoundingClientRect().bottom <= innerHeight &&
+          row.scrollWidth > row.clientWidth && row.scrollHeight <= row.clientHeight &&
+          [...row.querySelectorAll(".hud-card")].every(card => {
+            const status = card.querySelector(".condition-strip");
+            const rect = status.getBoundingClientRect();
+            return status.clientWidth >= status.scrollWidth &&
+              card.querySelector(".hud-mini-hp-track").getBoundingClientRect().bottom <= rect.top &&
+              [...card.querySelectorAll(".hud-order-btn")].every(b => b.getBoundingClientRect().top >= rect.bottom);
+          });
+      }), "initiative layout at " + width);
+    }
+    await cards.first().getByTitle("右移一位").click();
+    await cards.first().getByText("搬运工", { exact: true }).last().waitFor();
+    assert.equal(await current.textContent(), "搬运工");
+    await cards.nth(1).getByTitle("左移一位").click();
+    await cards.first().locator(".hud-name").filter({ hasText: "赤狐" }).waitFor();
+    await cards.first().locator(".hud-init-score").click();
+    await p.getByLabel("修改先攻数值").fill("20");
+    await p.getByLabel("修改先攻数值").press("Enter");
+    await cards.first().getByText("20", { exact: true }).waitFor();
+    await p.setViewportSize({ width: 320, height: 200 });
+    for (let i = 2; i < combatants.length; i++) {
+      await p.getByTitle("推进到下一位行动者").click();
+      await p.waitForFunction(name => document.querySelector(".hud-card-active .hud-name")?.textContent === name,
+        combatants[i].name);
+    }
+    await p.waitForFunction(() => {
+      const card = document.querySelector(".hud-card-active").getBoundingClientRect();
+      const row = document.querySelector(".hud-cards-row").getBoundingClientRect();
+      return card.right <= row.right && card.left >= row.left;
+    });
+    await p.getByTitle("折叠先攻顺序").click();
+    assert.equal(await cards.count(), 0);
+    assert.ok(await p.locator(".hud-root").evaluate(e => e.offsetHeight <= 50));
+    await p.getByTitle("展开先攻顺序").click();
+    await p.getByTitle("推进到下一位行动者").click();
+    await p.getByText("第 13 轮").waitFor();
+    await p.waitForFunction(() => document.querySelector(".hud-cards-row").scrollLeft < 4);
+
+    // Render the same scene with player permissions, without a live room.
+    await p.route("**/src/hooks/useRedSuite.ts*", route => route.fulfill({
+      contentType: "application/javascript",
+      body: `export const useRedSuite = () => ({ready:true, playerRole:"PLAYER", isObr:false,
+        sceneTokens:[], data:${JSON.stringify(data)}});`,
+    }));
+    await p.reload();
+    await cards.first().waitFor();
+    assert.equal(await cards.count(), 7);
+    assert.equal(await p.locator(".hud-order-btn,.hud-reroll-btn,.hud-status-add").count(), 0);
+    assert.equal(await cards.first().locator(".hud-hp").count(), 0);
+    await cards.first().locator(".condition-strip").click();
+    await p.locator(".hud-effects-list").getByText("着火3").waitFor();
+    assert.deepEqual(errors, []);
+    console.log("PASS initiative layout, arrow order, editing, turn scroll, collapse, player visibility");
+    await p.close();
+  }
 } finally {
   await browser?.close();
   await server.close();

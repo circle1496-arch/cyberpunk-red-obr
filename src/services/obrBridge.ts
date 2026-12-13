@@ -898,7 +898,7 @@ export async function openInitiativeHud(): Promise<boolean> {
   if (!OBR.isAvailable) return false;
   try {
     const { vw } = await getSafeViewportSize();
-    const width = Math.min(740, Math.max(440, Math.round(vw * 0.62)));
+    const width = Math.min(vw, 740, Math.max(440, Math.round(vw * 0.62)));
     const pos = await getPopoverOriginPos("hud");
     await OBR.popover.open({
       id: HUD_POPOVER_ID,
