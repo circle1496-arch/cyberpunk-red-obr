@@ -19,6 +19,7 @@ import {
   TokenAuraConfig,
 } from "../types/red";
 import { calcMaxHp, getWoundState, ROLE_INFO } from "../utils/redRules";
+import { VitalPreview } from "./VitalPreview";
 import { DamagePopover } from "./DamagePopover";
 
 interface TokenSyncPanelProps {
@@ -76,7 +77,7 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
             <Sliders size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />
             地图联动设置 · MAP SYNC
           </span>
-          <div className="row" style={{ gap: 4 }}>
+          <div className="row title-actions">
             <button
               className="btn btn-primary btn-sm"
               disabled={tokens.length === 0}
@@ -91,27 +92,32 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
           </div>
         </div>
 
-        <label className="row" style={{ fontSize: 12, cursor: "pointer" }}>
-          <input
-            type="checkbox"
-            checked={settings.showTokenHealthBar}
-            onChange={(e) =>
-              onUpdateSettings({ showTokenHealthBar: e.target.checked })
-            }
-          />
-          <span>在地图 Token 上显示赛博朋克风格血条</span>
-        </label>
-
-        <label className="row" style={{ fontSize: 12, cursor: "pointer" }}>
-          <input
-            type="checkbox"
-            checked={settings.showTokenOverlay}
-            onChange={(e) =>
-              onUpdateSettings({ showTokenOverlay: e.target.checked })
-            }
-          />
-          <span>在血条下方显示 HP / 重伤 / 头身护甲 SP 数值</span>
-        </label>
+        <div className="vital-options">
+          <div className="vital-sample">
+            <VitalPreview settings={settings} stats={{hp:28, maxHp:40, headSp:8, headMaxSp:11, bodySp:11, bodyMaxSp:11, isNpc:false}} />
+            <span>样式预览</span>
+          </div>
+          <div className="vital-toggles">
+            <label>
+              <input type="checkbox" checked={settings.showTokenHealthBar}
+                onChange={e => onUpdateSettings({showTokenHealthBar:e.target.checked})} />
+              显示圆弧
+            </label>
+            <label>
+              <input type="checkbox" checked={settings.showArmorArcs !== false}
+                onChange={e => onUpdateSettings({showArmorArcs:e.target.checked})} />
+              显示护甲
+            </label>
+            <label>
+              <input type="checkbox" checked={settings.showTokenOverlay}
+                onChange={e => onUpdateSettings({showTokenOverlay:e.target.checked})} />
+              显示水平数值
+            </label>
+            <div className="vital-key">
+              <span>左 · 头甲</span><span>下 · 生命</span><span>右 · 躯甲</span>
+            </div>
+          </div>
+        </div>
 
         <label className="row" style={{ fontSize: 12, cursor: "pointer" }}>
           <input
@@ -195,6 +201,7 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
 
                 <div className="row" style={{ gap: 3 }}>
                   <button
+                    aria-pressed={Boolean(tokenAuras?.[tok.id]?.enabled)}
                     className={`btn btn-icon ${
                       tokenAuras?.[tok.id]?.enabled ? "btn-cyan" : "btn-ghost"
                     }`}
@@ -334,6 +341,12 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
                     style={{ width: 26, height: 22, border: "none", background: "transparent", cursor: "pointer" }}
                     title="自定义光环颜色"
                   />
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => onUpdateTokenAura(tok.id, null)}
+                  >
+                    关闭光环
+                  </button>
                 </div>
               )}
 

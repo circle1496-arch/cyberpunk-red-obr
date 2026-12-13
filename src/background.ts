@@ -21,6 +21,8 @@ import {
   openQuickDock,
   openQuickTokenPopover,
   openWorkbenchPanel,
+  OVERLAY_META_KEY,
+  OVERLAY_PART_KEY,
   placeTacticalTemplateOnMap,
   PLUGIN_ID,
   showLocalTransitionOverlay,
@@ -349,6 +351,35 @@ OBR.onReady(async () => {
   await registerRightToolbarTools();
   await registerContextMenus();
 
+  // OBR follows drags automatically. Recompute the compact layout only after
+  // resizing a token that already has a HUD, not when a path itself changes.
+  const sizes = new Map<string, string>();
+  let resizeTimer: number | undefined;
+  OBR.scene.items.onChange((items) => {
+    const tracked = new Set(items
+      .filter(item => item.metadata[OVERLAY_PART_KEY] === "vital-frame")
+      .map(item => item.metadata[OVERLAY_META_KEY]));
+    let changed = false;
+    for (const item of items) {
+      if (!tracked.has(item.id) || !isImage(item)) continue;
+      const size = [item.scale.x, item.scale.y, item.image.width, item.image.height, item.grid.dpi].join("/");
+      if (sizes.has(item.id) && sizes.get(item.id) !== size) changed = true;
+      sizes.set(item.id, size);
+    }
+    for (const id of sizes.keys()) if (!tracked.has(id)) sizes.delete(id);
+    if (!changed) return;
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(async () => {
+      try {
+        if (await OBR.player.getRole() === "GM" && await OBR.scene.isReady()) {
+          await syncTokenOverlaysOnScene(await loadRoomData());
+        }
+      } catch (err) {
+        console.warn("[RED Background] Token resize sync warning:", err);
+      }
+    }, 180);
+  });
+
   try {
     const initialData = await loadRoomData();
     await syncTokenOverlaysOnScene(initialData);
@@ -357,6 +388,8 @@ OBR.onReady(async () => {
   }
 
   OBR.scene.onReadyChange(async (ready) => {
+    window.clearTimeout(resizeTimer);
+    sizes.clear();
     if (ready) {
       try {
         const latest = await loadRoomData();

@@ -691,43 +691,45 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
         <div className="card" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <div className="card-title">
             <span>武器装备 · WEAPONS</span>
-            <select
-              className="select"
-              style={{ width: 155, padding: "2px 6px", fontSize: 11 }}
-              value=""
-              aria-label="从图鉴选择武器"
-              onChange={(e) => {
-                const entry = WEAPON_CATALOG.find((weapon) => weapon.id === e.target.value);
-                if (entry) setEditing({ ...editing, weapons: [...editing.weapons, createCatalogWeapon(entry)] });
-              }}
-            >
-              <option value="">从图鉴选择武器...</option>
-              {WEAPON_CATALOG.map((weapon) => (
-                <option key={weapon.id} value={weapon.id}>{weapon.name} · {weapon.damage}</option>
-              ))}
-            </select>
-            <button
-              className="btn btn-sm"
-              onClick={() =>
-                setEditing({
-                  ...editing,
-                  weapons: [
-                    ...editing.weapons,
-                    {
-                      id: uid("wpn"),
-                      name: "新武器",
-                      skill: "手枪",
-                      damage: "3d6",
-                      rof: 2,
-                      ammo: 8,
-                      maxAmmo: 8,
-                    },
-                  ],
-                })
-              }
-            >
-              <Plus size={11} /> 自定义武器
-            </button>
+            <div className="row title-actions">
+              <select
+                className="select"
+                style={{ width: 155, padding: "2px 6px", fontSize: 11 }}
+                value=""
+                aria-label="从图鉴选择武器"
+                onChange={(e) => {
+                  const entry = WEAPON_CATALOG.find((weapon) => weapon.id === e.target.value);
+                  if (entry) setEditing({ ...editing, weapons: [...editing.weapons, createCatalogWeapon(entry)] });
+                }}
+              >
+                <option value="">从图鉴选择武器...</option>
+                {WEAPON_CATALOG.map((weapon) => (
+                  <option key={weapon.id} value={weapon.id}>{weapon.name} · {weapon.damage}</option>
+                ))}
+              </select>
+              <button
+                className="btn btn-sm"
+                onClick={() =>
+                  setEditing({
+                    ...editing,
+                    weapons: [
+                      ...editing.weapons,
+                      {
+                        id: uid("wpn"),
+                        name: "新武器",
+                        skill: "手枪",
+                        damage: "3d6",
+                        rof: 2,
+                        ammo: 8,
+                        maxAmmo: 8,
+                      },
+                    ],
+                  })
+                }
+              >
+                <Plus size={11} /> 自定义武器
+              </button>
+            </div>
           </div>
 
           {editing.weapons.map((w, idx) => (

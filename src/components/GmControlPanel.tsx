@@ -403,7 +403,7 @@ export const GmControlPanel: React.FC<GmControlPanelProps> = ({
               <Database size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />
               房间元数据体检 · ROOM METADATA (16 kB 上限)
             </span>
-            <div className="row" style={{ gap: 4 }}>
+            <div className="row title-actions">
               <button
                 className="btn btn-ghost btn-sm"
                 disabled={metaBusy}

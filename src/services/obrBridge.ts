@@ -1,5 +1,5 @@
 import {labels} from "../utils/conditions"
-import OBR, { buildShape, buildText, isImage, Item } from "@owlbear-rodeo/sdk";
+import OBR, { buildShape, buildText, buildPath, isImage, isPath, isText, Item, type Image } from "@owlbear-rodeo/sdk";
 import {
   Combatant,
   DiceRollRecord,
@@ -9,7 +9,8 @@ import {
   SceneTokenInfo,
 } from "../types/red";
 import { createStarterCharacters } from "../data/presets";
-import { calcMaxHp, getWoundState, uid } from "../utils/redRules";
+import { vitalHud, type Vitals } from "../utils/vitalHud";
+import { calcMaxHp, uid } from "../utils/redRules";
 
 
 export const PLUGIN_ID = "com.redsuite.obr";
@@ -165,6 +166,7 @@ export function createDefaultRoomSyncData(): RedSuiteRoomSyncData {
     tokenStatuses: {},
     settings: {
       showTokenHealthBar: true,
+      showArmorArcs: true,
       showTokenOverlay: true,
       hiddenBarTokenIds: [],
       autoCenterCamera: true,
@@ -1242,28 +1244,38 @@ export async function clearTacticalTemplatesOnMap(): Promise<void> {
 export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<void> {
   if (!OBR.isAvailable) return;
 
+  // Popovers and the background page can otherwise both add the same missing aura.
+  const apply = () => reconcileTokenOverlays(data);
+  if (navigator.locks) {
+    await navigator.locks.request(`${PLUGIN_ID}/overlays/${getStorageRoomId()}`, apply);
+  } else {
+    await apply();
+  }
+}
+
+async function reconcileTokenOverlays(data: RedSuiteRoomData): Promise<void> {
   try {
     if (await OBR.player.getRole() !== "GM" || !(await OBR.scene.isReady())) return;
     const allItems = await OBR.scene.items.getItems();
+    // Auras are drawings. Only include drawings explicitly tagged by this extension.
     const existingOverlays = allItems.filter((item) =>
-      item.layer === "ATTACHMENT" && Boolean(item.metadata?.[OVERLAY_META_KEY])
+      Boolean(item.metadata?.[OVERLAY_META_KEY]) &&
+      (item.layer === "ATTACHMENT" ||
+        (item.layer === "DRAWING" && item.metadata[OVERLAY_PART_KEY] === "tactical-aura"))
     );
 
     const showBar = data.settings.showTokenHealthBar;
     const showText = data.settings.showTokenOverlay;
     const hiddenSet = new Set(data.settings.hiddenBarTokenIds || []);
 
-    const tokenMap = new Map<string, Item>();
+    const tokenMap = new Map<string, Image>();
     for (const item of allItems) {
       if (isImage(item) && item.layer !== "FOG") {
         tokenMap.set(item.id, item);
       }
     }
 
-    const desired = new Map<
-      string,
-      { hp: number; maxHp: number; headSp: number; bodySp: number; visible: boolean; isNpc: boolean }
-    >();
+    const desired = new Map<string, Vitals & { visible: boolean }>();
 
     if (showBar || showText) {
       // Prefer active combatant HP/SP first so duplicate NPC tokens keep independent map HP bars
@@ -1273,7 +1285,9 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
             hp: c.currentHp,
             maxHp: c.maxHp,
             headSp: c.headSp,
+            headMaxSp: c.headMaxSp,
             bodySp: c.bodySp,
+            bodyMaxSp: c.bodyMaxSp,
             visible: !c.hidden && (tokenMap.get(c.tokenId)?.visible ?? true),
             isNpc: Boolean(c.isNpc),
           });
@@ -1290,7 +1304,9 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
             hp: char.currentHp,
             maxHp,
             headSp: char.armor.headSp,
+            headMaxSp: char.armor.headMaxSp,
             bodySp: char.armor.bodySp,
+            bodyMaxSp: char.armor.bodyMaxSp,
             visible: token.visible,
             isNpc: Boolean(char.isNpc),
           });
@@ -1302,7 +1318,13 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
       string,
       { radiusMeters: number; color: string; visible: boolean }
     >();
-    for (const [tid, cfg] of Object.entries(data.tokenAuras || {})) {
+    // An older queued refresh must not recreate an aura after the GM turned it off.
+    let auras = data.tokenAuras || {};
+    if (Object.keys(auras).length || existingOverlays.some(item => item.metadata[OVERLAY_PART_KEY] === "tactical-aura")) {
+      const latest = (await OBR.room.getMetadata())[ROOM_META_KEY] as Partial<RedSuiteRoomSyncData> | undefined;
+      if (latest) auras = latest.tokenAuras || {};
+    }
+    for (const [tid, cfg] of Object.entries(auras)) {
       const tok = tokenMap.get(tid);
       if (tok && cfg?.enabled) {
         activeAuras.set(tid, {
@@ -1313,8 +1335,41 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
       }
     }
 
-    const activeStatuses=new Map<string,{id:string,text:string,color:string,visible:boolean,position:{x:number,y:number}}>()
     const dpi = await OBR.scene.grid.getDpi();
+    // OBR scene units per design unit. Use the unrotated image footprint, not a
+    // rotated bounding box, so the arcs don't grow when a circular token turns.
+    function hudScale(token: Image) {
+      const unit = dpi / (token.grid?.dpi || dpi);
+      return {
+        x: Math.abs((token.image?.width || dpi) * unit * (token.scale?.x || 1)) / 160,
+        y: Math.abs((token.image?.height || dpi) * unit * (token.scale?.y || 1)) / 160,
+      };
+    }
+    const instruments = new Map<string, Item>();
+    for (const [id, status] of desired) {
+      const token = tokenMap.get(id)!;
+      const scale = hudScale(token);
+      const parts = vitalHud(status, showBar, showText, data.settings.showArmorArcs !== false,
+        Math.min(scale.x, scale.y) < 0.75);
+      for (const part of parts) {
+        const builder = part.kind === "path"
+          ? buildPath().commands(part.commands).scale(scale).position(token.position)
+              .fillColor(part.color).fillOpacity(1).strokeWidth(0).strokeOpacity(0)
+          : buildText().textType("PLAIN").plainText(part.text)
+              .fontSize(part.size * Math.min(scale.x, scale.y)).fontWeight(800)
+              .fillColor(part.color).strokeColor("#090D16").strokeWidth(3 * Math.min(scale.x, scale.y))
+              .textAlign("CENTER").textAlignVertical("MIDDLE")
+              .position({ x: token.position.x + part.x * scale.x, y: token.position.y + part.y * scale.y });
+        const item = builder.name("RED · " + part.id).attachedTo(id).layer("ATTACHMENT")
+          .disableHit(true).locked(true).disableAttachmentBehavior(["ROTATION"])
+          .disableAutoZIndex(true).zIndex(100 + part.order).visible(status.visible)
+          .metadata({ [OVERLAY_META_KEY]: id, [OVERLAY_PART_KEY]: part.id })
+          .build();
+        instruments.set(id + ":" + part.id, item);
+      }
+    }
+
+    const activeStatuses=new Map<string,{id:string,text:string,color:string,visible:boolean,position:{x:number,y:number}}>()
     for(const id of new Set([...Object.keys(data.tokenStatuses||{}),...data.combat.combatants.map(c=>c.tokenId),...Object.keys(data.tokenLinks)])){
       if(!id)continue
       const tok=tokenMap.get(id)
@@ -1324,7 +1379,7 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
       const list=labels(data,id,c?.currentHp??ch?.currentHp,c?.maxHp??(ch&&calcMaxHp(ch.stats.BODY,ch.stats.WILL,ch.maxHpOverride)))
       list.forEach((l,i)=>{
         const row=Math.floor(i/3),cols=Math.min(3,list.length-row*3)
-        activeStatuses.set(id+':status-'+i,{...l,id,visible:tok.visible&&!c?.hidden,position:{x:tok.position.x+(i%3-(cols-1)/2)*56,y:tok.position.y-dpi*.56-row*23}})
+        activeStatuses.set(id+':status-'+i,{...l,id,visible:tok.visible&&!c?.hidden,position:{x:tok.position.x+(i%3-(cols-1)/2)*56,y:tok.position.y-hudScale(tok).y*80-13-row*23}})
       })
     }
 
@@ -1334,13 +1389,13 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
     for (const ov of existingOverlays) {
       const tid = String(ov.metadata[OVERLAY_META_KEY]);
       const part = String(ov.metadata[OVERLAY_PART_KEY] || "label");
+      const key = tid + ":" + part;
+      const instrument = instruments.get(key);
+      // Remove legacy rectangular bar-bg, bar-fill and label items on first sync.
       const needed =
-        (desired.has(tid) &&
-          ((part === "label" && showText) ||
-            ((part === "bar-bg" || part === "bar-fill") && showBar))) ||
+        (instrument && instrument.type === ov.type && ov.attachedTo === tid) ||
         (activeAuras.has(tid) && part === "tactical-aura") ||
-        activeStatuses.has(tid+":"+part);
-      const key = `${tid}:${part}`;
+        activeStatuses.has(key);
 
       if (needed && !existingByKey.has(key)) {
         existingByKey.set(key, ov);
@@ -1353,162 +1408,34 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
       await OBR.scene.items.deleteItems(toDelete);
     }
 
-    const barWidth = Math.round(dpi * 0.92);
-    const barHeight = Math.max(12, Math.round(dpi * 0.12));
-    const barPadding = 2;
-
     const toAdd: Item[] = [];
     const toUpdateIds: string[] = [];
     const shapeUpdates = new Map<
       string,
-      { width?: number; height?: number; zIndex?: number; fillColor?: string; strokeColor?: string; visible: boolean }
+      { width: number; height: number; fillColor: string; strokeColor: string; visible: boolean }
     >();
-    const textUpdates = new Map<string, {position?:{x:number,y:number}; text: string; color: string; visible: boolean }>();
-
-    for (const [tokenId, status] of desired.entries()) {
-      const token = tokenMap.get(tokenId);
-      if (!token) continue;
-
-      const ratio = Math.max(0, Math.min(1, status.hp / Math.max(1, status.maxHp)));
-      const wound = getWoundState(status.hp, status.maxHp);
-
-      const frameStroke =
-        wound === "mortally_wounded"
-          ? "#FF2A3C"
-          : wound === "seriously_wounded"
-          ? "#FFB020"
-          : "#00E5FF";
-      const fillBarColor = wound === "seriously_wounded" ? "#FFB020" : "#FF2A3C";
-      const textColor =
-        wound === "mortally_wounded"
-          ? "#FF2A3C"
-          : wound === "seriously_wounded"
-          ? "#FFB020"
-          : "#00E5FF";
-
-      const barX = token.position.x - barWidth / 2;
-      const barY = token.position.y + Math.round(dpi * 0.42);
-      const innerMaxWidth = Math.max(4, barWidth - barPadding * 2);
-      const fillWidth = ratio > 0 ? Math.max(1, Math.round(innerMaxWidth * ratio)) : 0;
-
-      if (showBar) {
-        const existingBg = existingByKey.get(`${tokenId}:bar-bg`);
-        // SDK defaults to Date.now(). Shapes built in one tick can tie and paint in reverse.
-        // Keep the background's order stable, including when repairing legacy bars.
-        const bgZ = existingBg?.zIndex ?? Date.now();
-        const fillZ = bgZ + 1;
-        if (existingBg) {
-          toUpdateIds.push(existingBg.id);
-          shapeUpdates.set(existingBg.id, { strokeColor: frameStroke, visible: status.visible });
-        } else {
-          toAdd.push(
-            buildShape()
-              .shapeType("RECTANGLE")
-              .zIndex(bgZ)
-              .width(barWidth)
-              .height(barHeight)
-              .fillColor("#090C14")
-              .fillOpacity(0.92)
-              .strokeColor(frameStroke)
-              .strokeOpacity(0.95)
-              .strokeWidth(2.5)
-              .position({ x: barX, y: barY })
-              .attachedTo(tokenId)
-              .layer("ATTACHMENT")
-              .locked(true)
-              .disableHit(true)
-              .visible(status.visible)
-              .metadata({ [OVERLAY_META_KEY]: tokenId, [OVERLAY_PART_KEY]: "bar-bg" })
-              .build()
-          );
-        }
-
-        const existingFill = existingByKey.get(`${tokenId}:bar-fill`);
-        const fillVisible = status.visible && fillWidth > 0;
-        if (existingFill) {
-          toUpdateIds.push(existingFill.id);
-          shapeUpdates.set(existingFill.id, {
-            zIndex: fillZ,
-            width: Math.max(1, fillWidth),
-            fillColor: fillBarColor,
-            visible: fillVisible,
-          });
-        } else {
-          toAdd.push(
-            buildShape()
-              .shapeType("RECTANGLE")
-              .zIndex(fillZ)
-              .width(Math.max(1, fillWidth))
-              .height(Math.max(4, barHeight - barPadding * 2))
-              .fillColor(fillBarColor)
-              .fillOpacity(0.95)
-              .strokeColor(fillBarColor)
-              .strokeOpacity(0)
-              .strokeWidth(0)
-              .position({ x: barX + barPadding, y: barY + barPadding })
-              .attachedTo(tokenId)
-              .layer("ATTACHMENT")
-              .locked(true)
-              .disableHit(true)
-              .visible(fillVisible)
-              .metadata({ [OVERLAY_META_KEY]: tokenId, [OVERLAY_PART_KEY]: "bar-fill" })
-              .build()
-          );
-        }
+    const textUpdates = new Map<string, {position:{x:number,y:number}; text: string; color: string; visible: boolean }>();
+    const hudUpdates = new Map<string, Item>();
+    for (const [key, target] of instruments) {
+      const current = existingByKey.get(key);
+      if (!current) {
+        toAdd.push(target);
+        continue;
       }
-
-      if (showText) {
-        const woundTag =
-          wound === "mortally_wounded"
-            ? " [濒死]"
-            : wound === "seriously_wounded"
-            ? " [重伤-2]"
-            : "";
-        const labelText =
-          status.isNpc
-            ? `${
-                wound === "mortally_wounded"
-                  ? "濒死"
-                  : wound === "seriously_wounded"
-                  ? "重伤-2"
-                  : "健康"
-              } · 头${status.headSp} 躯${status.bodySp}`
-            : `HP ${status.hp}/${status.maxHp}${woundTag} · 头${status.headSp} 躯${status.bodySp}`;
-        const labelY = showBar
-          ? barY + barHeight + Math.round(dpi * 0.11)
-          : token.position.y + Math.round(dpi * 0.56);
-
-        const existingLabel = existingByKey.get(`${tokenId}:label`);
-        if (existingLabel) {
-          toUpdateIds.push(existingLabel.id);
-          textUpdates.set(existingLabel.id, {
-            position:{x:token.position.x,y:labelY},
-            text: labelText,
-            color: textColor,
-            visible: status.visible,
-          });
-        } else {
-          toAdd.push(
-            buildText().textType("PLAIN")
-              .plainText(labelText)
-              .fontSize(15)
-              .fontWeight(700)
-              .textAlign("CENTER")
-              .textAlignVertical("MIDDLE")
-              .fillColor(textColor)
-              .strokeColor("#0A0C12")
-              .strokeWidth(4)
-              .position({ x: token.position.x, y: labelY })
-              .attachedTo(tokenId)
-              .layer("ATTACHMENT")
-              .locked(true)
-              .disableHit(true)
-              .visible(status.visible)
-              .metadata({ [OVERLAY_META_KEY]: tokenId, [OVERLAY_PART_KEY]: "label" })
-              .build()
-          );
-        }
-      }
+      // Avoid syncing every path in the room when only one HP/SP value changed.
+      const sameContent = isPath(target) && isPath(current)
+        ? current.style.fillColor === target.style.fillColor &&
+          JSON.stringify(current.commands) === JSON.stringify(target.commands)
+        : isText(target) && isText(current) && current.text.type === "PLAIN" &&
+          current.text.plainText === target.text.plainText &&
+          current.text.style.fillColor === target.text.style.fillColor &&
+          current.text.style.fontSize === target.text.style.fontSize;
+      if (sameContent && current.visible === target.visible && current.zIndex === target.zIndex &&
+          current.rotation === 0 && current.position.x === target.position.x &&
+          current.position.y === target.position.y && current.scale.x === target.scale.x &&
+          current.scale.y === target.scale.y) continue;
+      hudUpdates.set(current.id, target);
+      toUpdateIds.push(current.id);
     }
 
     for (const [tokenId, aura] of activeAuras.entries()) {
@@ -1567,9 +1494,23 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
     if (toUpdateIds.length > 0) {
       await OBR.scene.items.updateItems(toUpdateIds, (items) => {
         for (const item of items) {
+          const hud = hudUpdates.get(item.id);
+          if (hud) {
+            item.position = hud.position;
+            item.scale = hud.scale;
+            item.rotation = 0;
+            item.visible = hud.visible;
+            item.zIndex = hud.zIndex;
+            if (isPath(item) && isPath(hud)) {
+              item.commands = hud.commands;
+              item.style = hud.style;
+            } else if (isText(item) && isText(hud)) {
+              item.text = hud.text;
+            }
+            continue;
+          }
           const sUp = shapeUpdates.get(item.id);
           if (sUp) {
-            if (sUp.zIndex !== undefined) item.zIndex = sUp.zIndex;
             const shapeItem = item as any;
             if (typeof sUp.width === "number") shapeItem.width = sUp.width;
             if (typeof sUp.height === "number") shapeItem.height = sUp.height;

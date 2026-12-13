@@ -51,11 +51,12 @@ try {
               );
           },
         });
-        const c = { tokenId: "token", currentHp: 100, maxHp: 100 };
+        const c = { tokenId: "token", currentHp: 100, maxHp: 100,
+          headSp: 8, headMaxSp: 11, bodySp: 11, bodyMaxSp: 11 };
         const data = {
           tokenStatuses: {},
           characters: [],
-          settings: { showTokenHealthBar: true },
+          settings: { showTokenHealthBar: true, showTokenOverlay: true },
           combat: { combatants: [c] },
           tokenLinks: {},
         };
@@ -63,43 +64,94 @@ try {
         const check = (ok, msg) => {
           if (!ok) throw Error(msg);
         };
-        const now = Date.now;
-        Date.now = () => 12345678;
+        const part = (name) => items.find(i => i.metadata?.[m.OVERLAY_PART_KEY] === name);
+        for (const name of ["bar-bg", "bar-fill", "label"]) {
+          items.push({id:name, layer:"ATTACHMENT", metadata:{
+            [m.OVERLAY_PART_KEY]:name, [m.OVERLAY_META_KEY]:"token"
+          }});
+        }
         await sync();
-        Date.now = now;
-        const bg = items.find((i) => i.metadata?.[m.OVERLAY_PART_KEY] === "bar-bg");
-        const f = items.find((i) => i.metadata?.[m.OVERLAY_PART_KEY] === "bar-fill");
-        check(f.zIndex > bg.zIndex && f.style.fillColor === "#FF2A3C" && f.visible, "new");
-        f.zIndex = bg.zIndex + -2;
-        c.currentHp = 25;
+        check(!part("bar-bg") && !part("bar-fill") && !part("label"), "legacy bar cleanup");
+        const bg = part("vital-frame"), f = part("vital-hp"), head = part("vital-head");
+        check(f.type === "PATH" && f.commands.some(c=>c[0]===4) && f.zIndex > bg.zIndex &&
+          f.style.fillColor === "#FF324E" && f.visible, "native HP arc");
+        check(items.every(i=>i.id==="token"||i.attachedTo==="token" && i.disableHit && i.locked &&
+          i.disableAttachmentBehavior.includes("ROTATION")), "upright attachments");
+        const headShape=JSON.stringify(head.commands);
+        const bodyShape=JSON.stringify(part("vital-body").commands);
+        check(part("vital-head-value").text.plainText==="头 8" && part("vital-body-value").text.plainText==="躯 11","SP labels");
+        c.headSp=0;
+        c.currentHp=25;
+        f.zIndex=0;
         await sync();
-        check(
-          f.zIndex > bg.zIndex &&
-            f.style.fillColor === "#FFB020" &&
-            f.width === 34 &&
-            items.length === 4,
-          "legacy",
-        );
-        c.currentHp = 0;
+        check(f.zIndex>bg.zIndex && f.style.fillColor==="#FF922E" && part("vital-hp")===f,"update in place");
+        check(JSON.stringify(head.commands)!==headShape && JSON.stringify(part("vital-body").commands)===bodyShape
+          && part("vital-head-value").text.plainText==="头 0", "independent armor");
+        c.currentHp=0;
         await sync();
-        check(!f.visible, "zero");
-        c.currentHp = 1;
-        c.maxHp = 500;
+        check(f.commands.filter(c=>c[0]===0).length>5 && part("vital-value").text.plainText==="濒死","zero warning");
+        c.currentHp=1;
+        c.maxHp=500;
         await sync();
-        check(f.visible && f.width === 1, "low");
-        c.hidden = true;
+        check(f.visible && f.commands.filter(c=>c[0]===0).length===1,"critical sliver");
+        c.hidden=true;
         await sync();
-        check(!f.visible && !bg.visible, "hidden");
-        c.hidden = false;
-        c.currentHp = 500;
+        check(items.slice(1).every(i=>!i.visible), "hidden");
+        c.hidden=false;
+        c.currentHp=500;
+        c.isNpc=true;
+        c.headSp=8;
         await sync();
-        check(f.visible && f.style.fillColor === "#FF2A3C", "heal");
-        items.splice(items.indexOf(bg), 1);
+        check(f.visible && f.style.fillColor==="#FF324E" && JSON.stringify(head.commands)===headShape, "repair");
+        check(part("vital-value").text.plainText==="健康", "NPC HP privacy");
+        items.splice(items.indexOf(bg),1);
         await sync();
-        check(items.length === 3 && f.zIndex > items.at(-1).zIndex, "missing bg");
-        data.settings.showTokenHealthBar = false;
+        check(part("vital-frame").zIndex<f.zIndex, "restore missing track behind fill");
+        Object.assign(items[0],{image:{width:512,height:512},grid:{dpi:512},scale:{x:-2,y:2}});
         await sync();
-        check(items.length === 1, "off");
+        check(f.scale.x===300/160 && part("vital-value").position.y>250,"scaled and mirrored token");
+        c.isNpc = false;
+        items[0].scale = {x:0.5,y:0.5};
+        await sync();
+        const readout = part("vital-value");
+        check(readout.text.plainText === "500/500" && readout.text.style.fontSize >= 10 &&
+          readout.position.y - part("vital-head-value").position.y > readout.text.style.fontSize,
+          "small token separates three-digit HP and SP");
+        data.settings.showTokenOverlay = false;
+        await sync();
+        check(!part("vital-value") && !part("vital-head-value") && part("vital-body"), "arcs only");
+        data.settings.showTokenOverlay = true;
+        data.settings.showArmorArcs=false;
+        await sync();
+        check(!part("vital-head")&&!part("vital-body-value")&&part("vital-hp"),"armor off");
+        data.settings.showTokenHealthBar=false;
+        await sync();
+        check(!part("vital-hp")&&part("vital-value"),"text only");
+        data.settings.showTokenOverlay=false;
+        await sync();
+        check(items.length===1,"off");
+        const auraPart = "tactical-aura";
+        const rings = () => items.filter((x) => x.metadata?.[m.OVERLAY_PART_KEY] === auraPart);
+        const drawing = { id: "sketch", layer: "DRAWING", metadata: {} };
+        items.push(drawing);
+        data.tokenAuras = { token: { enabled: true, radiusMeters: 6, color: "#2EE59D" } };
+        obr.room.getMetadata = async () => ({ [m.ROOM_META_KEY]: data });
+        await Promise.all([sync(), sync()]);
+        const ring = rings()[0];
+        check(rings().length === 1 && ring.layer === "DRAWING" && ring.attachedTo === "token", "one aura");
+        items.push({ ...ring, id: "legacy-duplicate" });
+        data.tokenAuras.token = { enabled: true, radiusMeters: 10, color: "#FF0000" };
+        await sync();
+        check(rings().length === 1 && ring.width === 1500 && ring.style.strokeColor === "#FF0000", "aura update");
+        const stale = structuredClone(data);
+        data.tokenAuras = {};
+        await sync();
+        await m.syncTokenOverlaysOnScene(stale);
+        check(rings().length === 0 && items.includes(drawing), "aura off preserves other drawings");
+        items.push(ring);
+        await sync();
+        check(items.length === 2 && items.includes(drawing), "orphan aura cleanup");
+        items.splice(items.indexOf(drawing), 1);
         data.tokenStatuses = { token: ["prone", "on_fire", "stunned", "hold"] };
         data.timers = { token: { on_fire: 3 } };
         await sync();
@@ -175,16 +227,42 @@ try {
     const click = (t) => p.getByText(t, { exact: true }).first().click();
     await p.goto(url);
     await p.waitForSelector(".roster-card");
+    async function checkTitles() {
+      for (const width of [360, 460]) {
+        await p.setViewportSize({ width, height: 640 });
+        const collisions = await p.locator(".card-title").evaluateAll((titles) =>
+          titles.filter((title) => {
+            const [name, controls] = title.children;
+            if (title.scrollWidth > title.clientWidth + 1) return true;
+            if (!controls || name.tagName !== "SPAN") return false;
+            const a = name.getBoundingClientRect(), b = controls.getBoundingClientRect();
+            return b.top < a.bottom && b.left - a.right < 11;
+          }).map((title) => title.textContent.trim())
+        );
+        assert.deepEqual(collisions, [], "crowded titles at " + width);
+      }
+    }
     for (const tab of await p.locator(".tab-btn").all()) {
       await tab.click();
+      await checkTitles();
       assert.equal(
         await p.locator(".app-body").evaluate((e) => e.scrollWidth - e.clientWidth),
         0,
         await tab.innerText(),
       );
     }
+    await click("血条");
+    assert.equal(await p.locator(".vital-preview text").count(),3);
+    await p.getByLabel("显示护甲").click();
+    await p.locator(".vital-preview text").nth(1).waitFor({state:"detached"});
+    await p.getByLabel("显示护甲").click();
+    await p.locator(".vital-preview text").nth(2).waitFor();
+    await p.getByTitle(/开启 Token 战术范围光环/).first().click();
+    await click("关闭光环");
+    await p.getByText("关闭光环", {exact:true}).waitFor({state:"detached"});
     await click("角色卡");
     await p.getByTitle("编辑角色卡").first().click();
+    await checkTitles();
     await p.locator("button").filter({ hasText: "跳至技能库" }).click();
     await p.getByPlaceholder("技能名 / English / 属性").fill("Judo");
     await p.getByLabel("添加目录技能").selectOption("武术：柔道");

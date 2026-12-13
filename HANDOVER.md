@@ -1,12 +1,17 @@
 # Cyberpunk RED Suite · 项目交接包（Handover Package）
 
-> 2026-12-13 本地核对 · `main` 基线 `56e7e08`
+> 2026-12-13 本地核对 · `main` 基线 `ad940d2`
 
-> 插件 **v4.0.0**，从恢复 v3.7.1 的基线继续开发。
+> 插件 **v4.1.0**
 
 > 源码版本以 `public/manifest.json` 为准。线上版本以 GitHub Pages 的插件清单为准。
 
 ---
+
+## v4.1.0 变更
+
+- 地图和设置预览共用 `src/utils/vitalHud.ts`。首次同步替换旧矩形血条，左侧为头甲，右侧为躯甲，下方为生命。护甲显示由 `showArmorArcs` 控制。
+- 战术光环在绘图层按插件标记查找，支持关闭及重复清理。标题和按钮组在窄窗口下自动换行。
 
 ## v4.0.0 变更
 
@@ -80,7 +85,7 @@ flowchart LR
 ## 4. 代码目录与文件职责
 
 - **配置与入口**
-  - `public/manifest.json` — Owlbear Rodeo 扩展清单（含 `background_url`，已移除 `autoplay` 与音乐功能，当前 `v4.0.0`）
+  - `public/manifest.json` — Owlbear Rodeo 扩展清单（含 `background_url`，已移除 `autoplay` 与音乐功能，当前 `v4.1.0`）
   - `public/icon.svg` & `public/icons/*.svg` — 扩展图标、工具栏与右键菜单图标（`damage` / `hpbar` / `sheet` / `status` / `template` / `trash`）
   - `index.html` / `background.html` — 主页面与后台页 HTML 入口
   - `vite.config.ts` — 多入口打包与 `manifest.json` 子路径自动重写插件
@@ -151,7 +156,7 @@ flowchart LR
 | `obr_red_characters_v2_<roomId>` | `localStorage` + `BroadcastChannel` | GM 角色卡库本地持久化（按房间 ID 隔离，跨浮窗同步；首次加载自动迁移旧版房间元数据并瘦身） |
 | `obr_red_dicelog_v2_<roomId>` | `localStorage` + `OBR.broadcast` | 掷骰历史记录（占房间元数据 0 字节，远端掷骰通过广播实时入库） |
 | `com.redsuite.obr/public-roster-v1` | `OBR.broadcast` | 玩家请求公开角色卡、GM 分发和校验编辑请求 |
-| `com.redsuite.obr/token-overlay` & `.../token-overlay-part` | `OBR.scene.items` metadata | 标记挂载在 Token 上的附件（`bar-bg`、`bar-fill`、`label`、`status-0` 等独立文字、`tactical-aura`） |
+| `com.redsuite.obr/token-overlay` & `.../token-overlay-part` | `OBR.scene.items` metadata | 标记挂载在 Token 上的附件（`vital-*` 圆弧与数值、`status-0` 等独立文字、`tactical-aura`） |
 | `com.redsuite.obr/tactical-template` | `OBR.scene.items` metadata | 标记右侧工具放置的战术范围模板 |
 | `com.redsuite.obr/viewport-sync` | `OBR.broadcast` (`REMOTE`) | GM 视角同步 `{ position, scale }` |
 | `com.redsuite.obr/transition` | `OBR.broadcast` (`REMOTE`) + 本地直显 | 全房转场横幅 `TransitionPayload` |
