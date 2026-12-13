@@ -1,3 +1,5 @@
+import {advance} from "../utils/conditions"
+import {recordChange,recordCard} from "../services/combat"
 import { useCallback, useEffect, useRef, useState } from "react";
 import OBR from "@owlbear-rodeo/sdk";
 import {
@@ -65,7 +67,9 @@ export function useRedSuite() {
         if (OBR.isAvailable && await OBR.player.getRole() !== "GM") return null;
         const roomId = getStorageRoomId();
         const latestChars = loadCharactersLocal(roomId);
-        const savedSync = await updateRoomSyncData((prev) => updater(prev, latestChars));
+        let previous!: RedSuiteRoomSyncData;
+        const savedSync = await updateRoomSyncData((prev) => { previous=prev; return updater(prev, latestChars) });
+        await recordChange(previous,savedSync).catch(console.warn);
         const hydrated: RedSuiteRoomData = {
           ...savedSync,
           characters: latestChars,
@@ -96,7 +100,7 @@ export function useRedSuite() {
       const roomId = getStorageRoomId();
       const current = loadCharactersLocal(roomId);
       const nextChars = updater(current);
-      saveCharactersLocal(nextChars, roomId, true);
+      if(!saveCharactersLocal(nextChars, roomId, true)) throw Error("本地空间不足，角色卡未保存。");
       const hydrated: RedSuiteRoomData = {
         ...dataRef.current,
         characters: nextChars,
@@ -225,6 +229,9 @@ export function useRedSuite() {
   const upsertCharacter = useCallback(
     async (char: RedCharacter) => {
       if (OBR.isAvailable && await OBR.player.getRole() !== "GM") return;
+      const prior=loadCharactersLocal().find(c=>c.id===char.id)
+      if(prior && prior.updatedAt>char.updatedAt && prior.currentLuck!==char.currentLuck)
+        throw Error("幸运值已有变动，请重新打开角色卡，避免覆盖团队检定。")
       const updatedChar = { ...char, updatedAt: Date.now() };
       const maxHp = calcMaxHp(
         updatedChar.stats.BODY,
@@ -243,6 +250,7 @@ export function useRedSuite() {
         (comb) => comb.characterId === updatedChar.id
       );
 
+      if(prior&&!hasCombatMatch) await recordCard(prior,updatedChar,dataRef.current).catch(console.warn)
       if (hasCombatMatch) {
         await commitSyncData((prev) => {
           const combatants = prev.combat.combatants.map((comb) => {
@@ -884,7 +892,7 @@ export function useRedSuite() {
 
         focusId = list[nextTurn]?.tokenId;
         return {
-          ...prev,
+          ...(delta>0?advance(prev,nextTurn,nextRound):prev),
           combat: {
             ...prev.combat,
             active: true,
@@ -892,7 +900,7 @@ export function useRedSuite() {
             turnIndex: nextTurn,
           },
         };
-      }, false);
+      });
       if (saved && focusId && saved.settings.autoCenterCamera) {
         await focusTokenOnMap(focusId);
       }
@@ -1061,8 +1069,16 @@ export function useRedSuite() {
     }
   }, [commitSyncData]);
 
+  const clearTokenStatuses = useCallback(async(tokenId:string)=>{
+    await commitSyncData(prev=>{
+      const timers={...prev.timers},tokenStatuses={...prev.tokenStatuses}
+      delete timers[tokenId];delete tokenStatuses[tokenId]
+      return {...prev,timers,tokenStatuses}
+    })
+  },[commitSyncData])
+
   const toggleTokenStatus = useCallback(
-    async (tokenId: string, status: TokenStatusId) => {
+    async (tokenId: string, status: TokenStatusId, duration=0) => {
       await commitSyncData((prev) => {
         const current = prev.tokenStatuses?.[tokenId] || [];
         const exists = current.includes(status);
@@ -1075,7 +1091,12 @@ export function useRedSuite() {
         } else {
           nextStatuses[tokenId] = nextList;
         }
-        return { ...prev, tokenStatuses: nextStatuses };
+        const timers=structuredClone(prev.timers||{})
+        const map=timers[tokenId] ||= {}
+        if(!exists && duration)map[status]=duration
+        else delete map[status]
+        if(!Object.keys(map).length)delete timers[tokenId]
+        return { ...prev, tokenStatuses: nextStatuses,timers };
       });
     },
     [commitSyncData]
@@ -1115,6 +1136,7 @@ export function useRedSuite() {
     recordDiceRoll,
     clearDiceLog,
     updateTokenAura,
+    clearTokenStatuses,
     toggleTokenStatus,
     toggleTimeStop,
     focusTokenOnMap,

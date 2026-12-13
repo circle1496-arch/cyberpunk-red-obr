@@ -1,3 +1,5 @@
+import {History,Team} from "./components/Operations"
+import {NetworkBoard} from "./components/Network"
 import React, { useEffect, useMemo, useState } from "react";
 import OBR from "@owlbear-rodeo/sdk";
 import { Users, Skull, BookOpen, Link2, Sliders, PanelTop, Dices, Network } from "lucide-react";
@@ -87,10 +89,10 @@ export const App: React.FC = () => {
       {/* Header */}
       <header className="app-header">
         <div className="brand">
-          <div className="brand-badge">R</div>
+          <img className="brand-badge" src={import.meta.env.BASE_URL + "icon.svg"} alt="" />
           <div>
-            <div className="brand-title">Cyberpunk RED Suite</div>
-            <div className="brand-sub">角色卡 · 图鉴 · 骰子 · 速查 · 网行者</div>
+            <div className="brand-title">Cyberpunk <b>RED</b> Suite</div>
+            <div className="brand-sub">{suite.data.combat.active ? `战斗中 · 第 ${suite.data.combat.round} 轮` : "夜之城 / 跑团工作台"}</div>
           </div>
         </div>
         <div className="row" style={{ gap: 6 }}>
@@ -148,7 +150,7 @@ export const App: React.FC = () => {
         </button>
 
         <button className={`tab-btn ${activeTab === "netrunner" ? "active" : ""}`} onClick={() => setTab("netrunner")}>
-          <Network size={12} /><span>网行者速查</span>
+          <Network size={12} /><span>网行者</span>
         </button>
 
         {isGm && (
@@ -171,7 +173,7 @@ export const App: React.FC = () => {
       </nav>
 
       {/* Main Content */}
-      <main className="app-body">
+      <main key={activeTab} className="app-body">
         {!isGm && activeTab === "characters" && sharedRoster.status && (
           <div className="card" role="status">{sharedRoster.status}</div>
         )}
@@ -207,8 +209,12 @@ export const App: React.FC = () => {
           />
         )}
 
+        {activeTab === "dice" && <Team gm={isGm} cards={isGm?suite.data.characters:sharedRoster.characters}/>}
+        {activeTab === "netrunner" && <NetworkBoard cards={isGm?suite.data.characters:sharedRoster.characters} gm={isGm} combat={suite.data.combat}/>}
+        {activeTab === "gm" && isGm && <History/>}
         {activeTab === "dice" && (
           <DicePanel
+            cards={isGm?suite.data.characters:sharedRoster.characters.filter(c=>c.editorPlayerId===OBR.player.id)}
             diceLog={suite.data.diceLog || []}
             playerRole={suite.playerRole}
             rollerName={suite.playerRole === "GM" ? "GM" : "玩家"}

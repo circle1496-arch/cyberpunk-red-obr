@@ -1,3 +1,7 @@
+import {labels} from "../utils/conditions"
+import {useSharedRoster} from "../hooks/useSharedRoster"
+import {openQuickTokenPopover} from "../services/obrBridge"
+import OBR from "@owlbear-rodeo/sdk"
 import React, { useEffect, useState } from "react";
 import {
   ChevronDown,
@@ -86,6 +90,21 @@ export const InitiativeHud: React.FC = () => {
     );
   };
 
+  const gm=suite.playerRole==="GM"
+  const shared=useSharedRoster(suite.ready&&suite.isObr&&!gm,gm)
+  const turn=suite.data.combat
+  const actor=turn.active?turn.combatants[turn.turnIndex]:undefined
+  const mine=Boolean(!gm&&actor&&!actor.hidden&&shared.characters.some(c=>c.id===actor.characterId&&c.editorPlayerId===OBR.player.id))
+  const [sound,toggleSound]=useState(false)
+  const audio=React.useRef<AudioContext>()
+  useEffect(()=>{
+    const ctx=audio.current
+    if(!mine||!sound||!ctx)return
+    const tone=ctx.createOscillator(),volume=ctx.createGain()
+    volume.gain.setValueAtTime(.06,ctx.currentTime)
+    volume.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.24)
+    tone.connect(volume).connect(ctx.destination);tone.start();tone.stop(ctx.currentTime+.25)
+  },[mine,actor?.id,turn.round,sound])
   if (!suite.ready) return null;
 
   const { combat } = suite.data;
@@ -108,6 +127,7 @@ export const InitiativeHud: React.FC = () => {
     <div className="hud-root">
       {/* Top Control Pill Strip */}
       <div className="hud-toolbar">
+        {!gm&&<button className="hud-icon-btn" title="切换行动提示音" onClick={()=>{audio.current??=new AudioContext();void audio.current.resume();toggleSound(!sound)}}>{sound?"♫":"静"}</button>}
         <button
           className="hud-icon-btn"
           onClick={toggleCollapse}
@@ -135,7 +155,7 @@ export const InitiativeHud: React.FC = () => {
                 title="推进到下一位行动者"
               >
                 <Swords size={14} />
-                <span>第 {combat.round} 轮 · 下一回合</span>
+                <span>第 {combat.round} 轮 · {(combat.round-1)*3}s · 下一回合</span>
               </button>
             )}
 
@@ -170,7 +190,7 @@ export const InitiativeHud: React.FC = () => {
           <div className="hud-pill hud-pill-clear" style={{ cursor: "default" }}>
             <Swords size={13} />
             <span>
-              {combat.active ? `战斗中 · 第 ${combat.round} 轮` : "先攻顺序"}
+              {combat.active ? `${mine?"轮到你":"战斗中"} · 第 ${combat.round} 轮 · ${(combat.round-1)*3}s` : "先攻顺序"}
             </span>
           </div>
         )}
@@ -244,7 +264,7 @@ export const InitiativeHud: React.FC = () => {
                     setDraggingCardId(null);
                     setDragOverCardId(null);
                   }}
-                  className={`hud-card ${isActive ? "hud-card-active" : ""} ${
+                  className={`hud-card ${mine&&isActive?"my-turn":""} ${isActive ? "hud-card-active" : ""} ${
                     c.hidden ? "hud-card-hidden" : ""
                   } ${dragOverCardId === c.id ? "hud-card-drop-target" : ""}`}
                 >
@@ -309,6 +329,9 @@ export const InitiativeHud: React.FC = () => {
                       </>
                     )}
 
+                    {c.tokenId&&<button className="condition-strip" title={labels(suite.data,c.tokenId,c.currentHp,c.maxHp).map(l=>l.text).join(" · ")||"管理状态"}
+                     onClick={e=>{e.stopPropagation();if(isGm)void openQuickTokenPopover("quick-status",c.tokenId!)}}>
+                     {labels(suite.data,c.tokenId,c.currentHp,c.maxHp).map(l=><span key={l.text} style={{color:l.color}}>{l.text}</span>)}{isGm&&<span>＋</span>}</button>}
                     {/* HP pill overlaid above mini HP bar (GM sees all, players see PCs only) */}
                     {showExactHp && (
                       <div className={`hud-hp-pill hud-hp-${wound}`}>

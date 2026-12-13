@@ -1,9 +1,11 @@
 import React, { useState } from "react";
 import { Dices, Flame, EyeOff, Trash2 } from "lucide-react";
-import { DiceRollRecord } from "../types/red";
+import { modifier as skillModifier } from "../data/skills";
+import { DiceRollRecord, RedCharacter } from "../types/red";
 import { rollRedCheck, rollRedDamage } from "../utils/redDice";
 
 interface DicePanelProps {
+  cards: RedCharacter[];
   diceLog: DiceRollRecord[];
   playerRole: "GM" | "PLAYER";
   rollerName: string;
@@ -12,12 +14,17 @@ interface DicePanelProps {
 }
 
 export const DicePanel: React.FC<DicePanelProps> = ({
+  cards,
   diceLog,
   playerRole,
   rollerName,
   onRecordRoll,
   onClearLog,
 }) => {
+  const [cardId, pickCard] = useState("");
+  const [skillId, pickSkill] = useState("");
+  const card = cards.find((c) => c.id === cardId);
+  const skill = card?.skills.find((s) => s.id === skillId);
   const [checkLabel, setCheckLabel] = useState("技能检定");
   const [modifier, setModifier] = useState("10");
   const [woundPenalty, setWoundPenalty] = useState<0 | -2 | -4>(0);
@@ -27,6 +34,17 @@ export const DicePanel: React.FC<DicePanelProps> = ({
   const visibleLog = diceLog.filter((r) => !r.isSecret || isGm);
 
   const handleCheckRoll = async () => {
+    if (card && skill) {
+      await onRecordRoll(
+        rollRedCheck({
+          label: skill.name,
+          modifier: skillModifier(card, skill),
+          rollerName: card.handle,
+          isSecret: isGm && isSecret,
+        }),
+      );
+      return;
+    }
     const baseMod = parseInt(modifier || "0", 10) || 0;
     const finalMod = baseMod + woundPenalty;
     const rec = rollRedCheck({
@@ -72,11 +90,47 @@ export const DicePanel: React.FC<DicePanelProps> = ({
           )}
         </div>
 
+        {!!cards.length && (
+          <div className="row">
+            <select
+              className="select"
+              aria-label="检定角色"
+              value={card?.id || ""}
+              onChange={(e) => {
+                pickCard(e.target.value);
+                pickSkill("");
+              }}
+            >
+              <option value="">手动检定</option>
+              {cards.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.handle}
+                </option>
+              ))}
+            </select>
+            {card && (
+              <select
+                className="select"
+                aria-label="角色技能"
+                value={skill?.id || ""}
+                onChange={(e) => pickSkill(e.target.value)}
+              >
+                <option value="">选择技能</option>
+                {card.skills.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} · {skillModifier(card, s)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        )}
         <div className="row">
           <input
             className="input"
             style={{ flex: 2 }}
-            value={checkLabel}
+            disabled={!!card}
+            value={card ? skill?.name || "请选择技能" : checkLabel}
             onChange={(e) => setCheckLabel(e.target.value)}
             placeholder="检定名称（如 手枪/闪避/察觉）"
           />
@@ -84,27 +138,36 @@ export const DicePanel: React.FC<DicePanelProps> = ({
             type="number"
             className="input input-num"
             style={{ width: 62 }}
-            value={modifier}
+            disabled={!!card}
+            value={card && skill ? skillModifier(card, skill) : card ? "" : modifier}
             onChange={(e) => setModifier(e.target.value)}
             title="基础值 (属性 + 技能)"
           />
-          <button className="btn btn-primary btn-sm" onClick={handleCheckRoll}>
+          <button
+            className="btn btn-primary btn-sm"
+            disabled={!!card && !skill}
+            onClick={handleCheckRoll}
+          >
             <Dices size={12} /> 投 1d10
           </button>
         </div>
 
-        <div className="row wrap" style={{ gap: 4 }}>
-          <span style={{ fontSize: 11, color: "var(--text-muted)" }}>伤势减值：</span>
-          {([0, -2, -4] as const).map((p) => (
-            <button
-              key={p}
-              className={`btn btn-sm ${woundPenalty === p ? "btn-cyan" : ""}`}
-              onClick={() => setWoundPenalty(p)}
-            >
-              {p === 0 ? "无 (0)" : p === -2 ? "重伤 (-2)" : "濒死 (-4)"}
-            </button>
-          ))}
-        </div>
+        {card ? (
+          <small>按已保存的角色卡检定，已计算伤势和当前共情。</small>
+        ) : (
+          <div className="row wrap" style={{ gap: 4 }}>
+            <span style={{ fontSize: 11, color: "var(--text-muted)" }}>伤势减值：</span>
+            {([0, -2, -4] as const).map((p) => (
+              <button
+                key={p}
+                className={`btn btn-sm ${woundPenalty === p ? "btn-cyan" : ""}`}
+                onClick={() => setWoundPenalty(p)}
+              >
+                {p === 0 ? "无 (0)" : p === -2 ? "重伤 (-2)" : "濒死 (-4)"}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Nd6 Weapon Damage */}
@@ -151,8 +214,8 @@ export const DicePanel: React.FC<DicePanelProps> = ({
                 r.critType === "crit_success"
                   ? "rgba(46, 229, 157, 0.55)"
                   : r.critType === "crit_fail" || r.critType === "crit_injury"
-                  ? "rgba(255, 42, 60, 0.65)"
-                  : "var(--border)";
+                    ? "rgba(255, 42, 60, 0.65)"
+                    : "var(--border)";
               return (
                 <div
                   key={r.id}
@@ -180,8 +243,8 @@ export const DicePanel: React.FC<DicePanelProps> = ({
                           r.critType === "crit_success"
                             ? "var(--green)"
                             : r.critType === "crit_fail" || r.critType === "crit_injury"
-                            ? "var(--red-bright)"
-                            : "#ffb829",
+                              ? "var(--red-bright)"
+                              : "#ffb829",
                       }}
                     >
                       {r.total}
@@ -191,10 +254,7 @@ export const DicePanel: React.FC<DicePanelProps> = ({
                     style={{
                       fontSize: 11,
                       fontFamily: "var(--font-mono)",
-                      color:
-                        r.critType === "crit_injury"
-                          ? "var(--red-bright)"
-                          : "var(--text-muted)",
+                      color: r.critType === "crit_injury" ? "var(--red-bright)" : "var(--text-muted)",
                       marginTop: 2,
                     }}
                   >

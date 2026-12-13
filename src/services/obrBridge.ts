@@ -1,3 +1,4 @@
+import {labels} from "../utils/conditions"
 import OBR, { buildShape, buildText, isImage, Item } from "@owlbear-rodeo/sdk";
 import {
   Combatant,
@@ -9,7 +10,7 @@ import {
 } from "../types/red";
 import { createStarterCharacters } from "../data/presets";
 import { calcMaxHp, getWoundState, uid } from "../utils/redRules";
-import { TOKEN_STATUS_META } from "../utils/redDice";
+
 
 export const PLUGIN_ID = "com.redsuite.obr";
 export const ROOM_META_KEY = `${PLUGIN_ID}/room-data`;
@@ -224,6 +225,7 @@ export function sanitizeRoomSyncData(data: Partial<RedSuiteRoomSyncData>): RedSu
     },
     tokenLinks: merged.tokenLinks,
     tokenAuras: merged.tokenAuras,
+    timers: merged.timers,
     tokenStatuses: merged.tokenStatuses,
     settings: merged.settings,
   };
@@ -243,6 +245,7 @@ export function mergeRoomSyncData(saved?: Partial<RedSuiteRoomSyncData>): RedSui
       saved.tokenLinks && typeof saved.tokenLinks === "object" ? saved.tokenLinks : {},
     tokenAuras:
       saved.tokenAuras && typeof saved.tokenAuras === "object" ? saved.tokenAuras : {},
+    timers: saved.timers || {},
     tokenStatuses:
       saved.tokenStatuses && typeof saved.tokenStatuses === "object"
         ? saved.tokenStatuses
@@ -1032,8 +1035,8 @@ export async function openQuickTokenPopover(
       id: QUICK_POPOVER_ID,
       url: `${import.meta.env.BASE_URL}?${qs.toString()}`,
       width: mode === "quick-damage" ? 320 : 280,
-      height: mode === "quick-damage" ? 215 : 180,
-      anchorElementId,
+      height: mode === "quick-damage" ? 215 : 400,
+      ...(anchorElementId?{anchorElementId}:{anchorReference:"POSITION" as const,anchorPosition:{left:Math.round((await getSafeViewportSize()).vw/2),top:180}}),
       anchorOrigin: { horizontal: "CENTER", vertical: "BOTTOM" },
       transformOrigin: { horizontal: "CENTER", vertical: "TOP" },
       hidePaper: false,
@@ -1201,7 +1204,7 @@ export async function placeTacticalTemplateOnMap(
     .metadata({ [TEMPLATE_META_KEY]: tplId })
     .build();
 
-  const label = buildText()
+  const label = buildText().textType("PLAIN")
     .plainText(cfg.text)
     .fontSize(16)
     .fontWeight(800)
@@ -1310,13 +1313,19 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
       }
     }
 
-    const activeStatuses = new Map<string, { text: string; visible: boolean }>();
-    for (const [tid, list] of Object.entries(data.tokenStatuses || {})) {
-      const tok = tokenMap.get(tid);
-      if (tok && Array.isArray(list) && list.length > 0) {
-        const text = list.map((s) => TOKEN_STATUS_META[s]?.short || s).join(" ");
-        activeStatuses.set(tid, { text, visible: tok.visible });
-      }
+    const activeStatuses=new Map<string,{id:string,text:string,color:string,visible:boolean,position:{x:number,y:number}}>()
+    const dpi = await OBR.scene.grid.getDpi();
+    for(const id of new Set([...Object.keys(data.tokenStatuses||{}),...data.combat.combatants.map(c=>c.tokenId),...Object.keys(data.tokenLinks)])){
+      if(!id)continue
+      const tok=tokenMap.get(id)
+      if(!tok)continue
+      const c=data.combat.combatants.find(c=>c.tokenId===id)
+      const ch=data.characters.find(ch=>ch.id===data.tokenLinks[id])
+      const list=labels(data,id,c?.currentHp??ch?.currentHp,c?.maxHp??(ch&&calcMaxHp(ch.stats.BODY,ch.stats.WILL,ch.maxHpOverride)))
+      list.forEach((l,i)=>{
+        const row=Math.floor(i/3),cols=Math.min(3,list.length-row*3)
+        activeStatuses.set(id+':status-'+i,{...l,id,visible:tok.visible&&!c?.hidden,position:{x:tok.position.x+(i%3-(cols-1)/2)*56,y:tok.position.y-dpi*.56-row*23}})
+      })
     }
 
     const existingByKey = new Map<string, Item>();
@@ -1330,7 +1339,7 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
           ((part === "label" && showText) ||
             ((part === "bar-bg" || part === "bar-fill") && showBar))) ||
         (activeAuras.has(tid) && part === "tactical-aura") ||
-        (activeStatuses.has(tid) && part === "status-label");
+        activeStatuses.has(tid+":"+part);
       const key = `${tid}:${part}`;
 
       if (needed && !existingByKey.has(key)) {
@@ -1344,7 +1353,6 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
       await OBR.scene.items.deleteItems(toDelete);
     }
 
-    const dpi = await OBR.scene.grid.getDpi();
     const barWidth = Math.round(dpi * 0.92);
     const barHeight = Math.max(12, Math.round(dpi * 0.12));
     const barPadding = 2;
@@ -1353,9 +1361,9 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
     const toUpdateIds: string[] = [];
     const shapeUpdates = new Map<
       string,
-      { width?: number; height?: number; fillColor?: string; strokeColor?: string; visible: boolean }
+      { width?: number; height?: number; zIndex?: number; fillColor?: string; strokeColor?: string; visible: boolean }
     >();
-    const textUpdates = new Map<string, { text: string; color: string; visible: boolean }>();
+    const textUpdates = new Map<string, {position?:{x:number,y:number}; text: string; color: string; visible: boolean }>();
 
     for (const [tokenId, status] of desired.entries()) {
       const token = tokenMap.get(tokenId);
@@ -1381,10 +1389,14 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
       const barX = token.position.x - barWidth / 2;
       const barY = token.position.y + Math.round(dpi * 0.42);
       const innerMaxWidth = Math.max(4, barWidth - barPadding * 2);
-      const fillWidth = Math.max(0, Math.round(innerMaxWidth * ratio));
+      const fillWidth = ratio > 0 ? Math.max(1, Math.round(innerMaxWidth * ratio)) : 0;
 
       if (showBar) {
         const existingBg = existingByKey.get(`${tokenId}:bar-bg`);
+        // SDK defaults to Date.now(). Shapes built in one tick can tie and paint in reverse.
+        // Keep the background's order stable, including when repairing legacy bars.
+        const bgZ = existingBg?.zIndex ?? Date.now();
+        const fillZ = bgZ + 1;
         if (existingBg) {
           toUpdateIds.push(existingBg.id);
           shapeUpdates.set(existingBg.id, { strokeColor: frameStroke, visible: status.visible });
@@ -1392,6 +1404,7 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
           toAdd.push(
             buildShape()
               .shapeType("RECTANGLE")
+              .zIndex(bgZ)
               .width(barWidth)
               .height(barHeight)
               .fillColor("#090C14")
@@ -1415,6 +1428,7 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
         if (existingFill) {
           toUpdateIds.push(existingFill.id);
           shapeUpdates.set(existingFill.id, {
+            zIndex: fillZ,
             width: Math.max(1, fillWidth),
             fillColor: fillBarColor,
             visible: fillVisible,
@@ -1423,6 +1437,7 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
           toAdd.push(
             buildShape()
               .shapeType("RECTANGLE")
+              .zIndex(fillZ)
               .width(Math.max(1, fillWidth))
               .height(Math.max(4, barHeight - barPadding * 2))
               .fillColor(fillBarColor)
@@ -1467,13 +1482,14 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
         if (existingLabel) {
           toUpdateIds.push(existingLabel.id);
           textUpdates.set(existingLabel.id, {
+            position:{x:token.position.x,y:labelY},
             text: labelText,
             color: textColor,
             visible: status.visible,
           });
         } else {
           toAdd.push(
-            buildText()
+            buildText().textType("PLAIN")
               .plainText(labelText)
               .fontSize(15)
               .fontWeight(700)
@@ -1533,38 +1549,15 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
       }
     }
 
-    for (const [tokenId, st] of activeStatuses.entries()) {
-      const token = tokenMap.get(tokenId);
-      if (!token) continue;
-      const existingSt = existingByKey.get(`${tokenId}:status-label`);
-      if (existingSt) {
-        toUpdateIds.push(existingSt.id);
-        textUpdates.set(existingSt.id, {
-          text: st.text,
-          color: "#FFB020",
-          visible: st.visible,
-        });
-      } else {
-        toAdd.push(
-          buildText()
-            .plainText(st.text)
-            .fontSize(15)
-            .fontWeight(800)
-            .textAlign("CENTER")
-            .textAlignVertical("MIDDLE")
-            .fillColor("#FFB020")
-            .strokeColor("#0A0C12")
-            .strokeWidth(4)
-            .position({ x: token.position.x, y: token.position.y - Math.round(dpi * 0.56) })
-            .attachedTo(tokenId)
-            .layer("ATTACHMENT")
-            .locked(true)
-            .disableHit(true)
-            .visible(st.visible)
-            .metadata({ [OVERLAY_META_KEY]: tokenId, [OVERLAY_PART_KEY]: "status-label" })
-            .build()
-        );
-      }
+    for(const [key,st] of activeStatuses){
+      const existing=existingByKey.get(key)
+      if(existing){
+        toUpdateIds.push(existing.id)
+        textUpdates.set(existing.id,st)
+      } else toAdd.push(buildText().textType("PLAIN").plainText(st.text).fontSize(15).fontWeight(800)
+        .textAlign("CENTER").textAlignVertical("MIDDLE").fillColor(st.color).strokeColor("#090911").strokeWidth(4)
+        .position(st.position).attachedTo(st.id).layer("ATTACHMENT").locked(true).disableHit(true).visible(st.visible)
+        .metadata({[OVERLAY_META_KEY]:st.id,[OVERLAY_PART_KEY]:key.slice(st.id.length+1)}).build())
     }
 
     if (toAdd.length > 0) {
@@ -1576,6 +1569,7 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
         for (const item of items) {
           const sUp = shapeUpdates.get(item.id);
           if (sUp) {
+            if (sUp.zIndex !== undefined) item.zIndex = sUp.zIndex;
             const shapeItem = item as any;
             if (typeof sUp.width === "number") shapeItem.width = sUp.width;
             if (typeof sUp.height === "number") shapeItem.height = sUp.height;
@@ -1588,8 +1582,10 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
 
           const tUp = textUpdates.get(item.id);
           if (tUp) {
+            if(tUp.position)item.position=tUp.position;
             const textItem = item as any;
             if (textItem.text) {
+              textItem.text.type = "PLAIN";
               textItem.text.plainText = tUp.text;
               if (textItem.text.style) {
                 textItem.text.style.fillColor = tUp.color;

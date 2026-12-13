@@ -1,3 +1,8 @@
+import {matches,matchCard} from "../utils/search"
+import {catalog} from "../data/skills"
+import {NET_CATALOG} from "../data/netCatalog"
+import {EQUIPMENT_REFERENCE} from "../data/redEquipment"
+import {TOKEN_STATUS_META} from "../utils/redDice"
 import React, { useEffect, useMemo, useState } from "react";
 import { Search, X, Swords, UserPlus, Users, GripVertical, ChevronRight } from "lucide-react";
 import { useRedSuite } from "../hooks/useRedSuite";
@@ -16,6 +21,13 @@ import {
   resizeFloatingPopover,
 } from "../services/obrBridge";
 
+const index=[
+ ...catalog.map(k=>({type:'技能',name:k.name,detail:[k.en,k.group,k.stat,'×'+k.cost,k.basic?'基础必选':'',k.med?'医疗专家':''].join(' ')})),
+ ...[...NET_CATALOG.ice,...NET_CATALOG.programs].map(k=>({type:'网络',name:k.name,detail:k.kind+' · '+k.effect})),
+ ...[...NET_CATALOG.hardware,...NET_CATALOG.defenses].map(k=>({type:'设备',name:k.name,detail:k.description})),
+ ...EQUIPMENT_REFERENCE.map(([name,price,detail])=>({type:'物品',name,detail:price+' eb · '+detail})),
+ ...Object.entries(TOKEN_STATUS_META).map(([key,k])=>({type:'状态',name:k.zh,detail:key+' · 右键 Token 管理'}))
+]
 export const QuickSearchBar: React.FC = () => {
   const suite = useRedSuite();
   const [query, setQuery] = useState("");
@@ -45,29 +57,27 @@ export const QuickSearchBar: React.FC = () => {
 
     const chars = isGm
       ? suite.data.characters.filter(
-          (c) => c.handle.toLowerCase().includes(q) || c.role.toLowerCase().includes(q)
+          (c) => matchCard(q,c)
         )
       : [];
 
     const bestiary = findBestiaryEntries(q);
 
-    const weapons = RANGE_DV_TABLE.filter((r) => r.weapon.toLowerCase().includes(q));
-    const armors = ARMOR_RULE_TABLE.filter((a) => a.name.toLowerCase().includes(q));
+    const weapons = RANGE_DV_TABLE.filter((r) => matches(q,r.weapon));
+    const armors = ARMOR_RULE_TABLE.filter((a) => matches(q,a.name));
     const crits = [
       ...BODY_CRIT_INJURIES.map((c) => ({ ...c, loc: "身体" })),
       ...HEAD_CRIT_INJURIES.map((c) => ({ ...c, loc: "头部" })),
     ].filter(
       (c) =>
-        c.name.toLowerCase().includes(q) ||
-        c.effect.toLowerCase().includes(q) ||
-        String(c.roll) === q
+        matches(q,c.name,c.loc,c.effect,c.fix,c.roll)
     );
-
-    return { chars, bestiary, weapons, armors, crits };
+    const other=index.filter(x=>matches(q,x.type,x.name,x.detail)).sort((a,b)=>Number(matches(q,b.name))-Number(matches(q,a.name)))
+    return { other, chars, bestiary, weapons, armors, crits };
   }, [q, isGm, suite.data.characters]);
 
   const totalCount = results
-    ? results.chars.length +
+    ? results.other.length + results.chars.length +
       results.bestiary.length +
       results.weapons.length +
       results.armors.length +
@@ -114,8 +124,9 @@ export const QuickSearchBar: React.FC = () => {
         <Search size={13} style={{ color: "var(--cyan)", flexShrink: 0 }} />
         <input
           className="search-hud-input"
-          placeholder="搜索 RED 武器 / 护甲 / 致命伤 / NPC..."
+          placeholder="技能 / 网络 / 状态 / NPC / 速查"
           value={query}
+          onKeyDown={e=>{if(e.key==="Escape"){setQuery("");setFocused(false);e.currentTarget.blur()}}}
           onFocus={() => setFocused(true)}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -177,6 +188,7 @@ export const QuickSearchBar: React.FC = () => {
                 </div>
               ))}
 
+              {results.other.map((x,i)=><div className="search-hud-item" key={i}><b>{x.name}</b> <span className="badge badge-cyan">{x.type}</span><p>{x.detail}</p></div>)}
               {results.bestiary.map(({ entry: b, sample }) => {
                 return (
                   <div key={b.id} className="search-hud-item">

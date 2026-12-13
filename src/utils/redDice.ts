@@ -5,22 +5,21 @@ export const TOKEN_STATUS_META: Record<
   TokenStatusId,
   { zh: string; color: string; short: string }
 > = {
-  on_fire: { zh: "着火", color: "#FF5722", short: "🔥着火" },
-  prone: { zh: "倒地", color: "#A0AEC0", short: "⬇倒地" },
-  suppressed: { zh: "受压制", color: "#FFB020", short: "⚠压制" },
-  stunned: { zh: "眩晕", color: "#C084FC", short: "⚡眩晕" },
-  blinded: { zh: "致盲", color: "#38BDF8", short: "👁致盲" },
-  stealth: { zh: "潜行", color: "#2EE59D", short: "🕶潜行" },
+  on_fire: { zh: "着火", color: "#FF5722", short: "着火" },
+  prone: { zh: "倒地", color: "#A0AEC0", short: "倒地" },
+  suppressed: { zh: "受压制", color: "#FFB020", short: "压制" },
+  stunned: { zh: "眩晕", color: "#C084FC", short: "眩晕" },
+  blinded: { zh: "致盲", color: "#38BDF8", short: "致盲" },
+  stealth: { zh: "潜行", color: "#2EE59D", short: "潜行" },
+  bleed: {zh:"流血",short:"流血",color:"#ff5265"},
+  poison: {zh:"中毒",short:"中毒",color:"#93dc60"},
+  emp: {zh:"干扰",short:"干扰",color:"#63e4ee"},
+  hold: {zh:"擒抱",short:"擒抱",color:"#ffad40"},
+  out: {zh:"昏迷",short:"昏迷",color:"#b2bac8"},
+  dead: {zh:"死亡",short:"死亡",color:"#ff4058"},
 };
 
-export const TOKEN_STATUS_LIST: TokenStatusId[] = [
-  "on_fire",
-  "prone",
-  "suppressed",
-  "stunned",
-  "blinded",
-  "stealth",
-];
+export const TOKEN_STATUS_LIST: TokenStatusId[] = Object.keys(TOKEN_STATUS_META) as TokenStatusId[];
 
 function randDie(sides: number): number {
   return Math.floor(Math.random() * sides) + 1;

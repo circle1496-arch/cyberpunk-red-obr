@@ -1,3 +1,4 @@
+import {matches as find} from "../utils/search"
 import { useState } from "react";
 import { NET_CATALOG } from "../data/netCatalog";
 
@@ -21,7 +22,7 @@ const ACTIONS = [
 export function NetrunnerReferencePanel() {
   const [section, setSection] = useState<(typeof SECTIONS)[number][0]>("flow");
   const [query, setQuery] = useState("");
-  const matches = (...fields: string[]) => fields.join(" ").toLowerCase().includes(query.trim().toLowerCase());
+  const matches = (...fields: string[]) => find(query,...fields);
   const programs = section === "ice" ? NET_CATALOG.ice : NET_CATALOG.programs;
   const entries = programs.filter((p) => matches(p.name, p.kind, p.effect));
   const equipment = (section === "defenses" ? NET_CATALOG.defenses : NET_CATALOG.hardware)
@@ -37,7 +38,7 @@ export function NetrunnerReferencePanel() {
           </button>
         ))}
       </div>
-      {section !== "flow" && (
+      {(
         <input className="input" aria-label="搜索网行资料" placeholder="搜索名称、类别或效果"
           value={query} onChange={(event) => setQuery(event.target.value)} />
       )}
@@ -52,7 +53,7 @@ export function NetrunnerReferencePanel() {
           <div className="card reference-stack">
             <strong>交互界面能力</strong>
             <p>通常掷交互界面等级 + 1d10，结果须超过 DV。除扫描仪外，使用能力至少花一个网行动作。</p>
-            {ACTIONS.map(([name, detail]) => <p key={name}><strong>{name}：</strong>{detail}</p>)}
+            {ACTIONS.filter(a=>matches(...a)).map(([name, detail]) => <p key={name}><strong>{name}：</strong>{detail}</p>)}
           </div>
           <div className="card reference-stack">
             <strong>网战与程序</strong>

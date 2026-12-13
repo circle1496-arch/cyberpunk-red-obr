@@ -1,3 +1,4 @@
+import {useSession} from "../services/session"
 import React, { useEffect, useState } from "react";
 import {
   PanelTop,
@@ -20,6 +21,8 @@ const DOCK_HEIGHT = 50;
 
 export const QuickDock: React.FC = () => {
   const suite = useRedSuite();
+  const {check}=useSession(suite.playerRole==="GM");
+  const pending=check?.rows.filter(r=>!r.result).length||0;
   const [collapsed, setCollapsed] = useState(false);
 
   const { dragging, dragHandleProps } = usePopoverDrag("dock", () => ({
@@ -95,7 +98,7 @@ export const QuickDock: React.FC = () => {
               onClick={() => openWorkbenchPanel("dice")}
               title="RED 1d10 检定与 Nd6 伤害掷骰"
             >
-              骰子
+              {pending?"检定"+pending:"骰子"}
             </button>
             <button
               className="dock-btn"

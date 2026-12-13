@@ -121,7 +121,7 @@ export type TokenStatusId =
   | "suppressed"
   | "stunned"
   | "blinded"
-  | "stealth";
+  | "stealth" | "bleed" | "poison" | "emp" | "hold" | "out" | "dead";
 
 export interface TokenAuraConfig {
   enabled: boolean;
@@ -153,6 +153,7 @@ export interface RedSuiteRoomSyncData {
   combat: CombatState;
   tokenLinks: Record<string, string>; // tokenId -> characterId
   tokenAuras: Record<string, TokenAuraConfig>; // tokenId -> tactical circle aura
+  timers?: Record<string,Record<string,number>>;
   tokenStatuses: Record<string, TokenStatusId[]>; // tokenId -> active status markers
   settings: RedSuiteSettings;
 }

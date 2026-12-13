@@ -1,17 +1,25 @@
 # Cyberpunk RED Suite · 项目交接包（Handover Package）
 
-> 生成时间：2026-12-10  
-> 当前线上稳定版本：**`v3.6.1`**  
-> Git `main` HEAD：**`439d816`**（工作区干净）  
-> Git `gh-pages` HEAD：**`72109e0`**
+> 2026-12-13 本地核对 · `main` 基线 `56e7e08`
+
+> 插件 **v4.0.0**，从恢复 v3.7.1 的基线继续开发。
+
+> 源码版本以 `public/manifest.json` 为准。线上版本以 GitHub Pages 的插件清单为准。
 
 ---
+
+## v4.0.0 变更
+
+- [新版操作与验收说明](docs/V4.md)列出尚需实测的多人流程。原始提案放在 `docs/FEATURES.md`，功能边界以新版说明为准。
+- `src/data/skills.ts` 保存附件扩展表的 175 条目录数据。角色卡、骰子页、团队检定和快捷搜索共用该目录。通用搜索在 `src/utils/search.ts`。
+- `src/utils/conditions.ts` 计算状态标签和计时。计时 -1 表示下次行动开始，-2 表示下次行动结束，正数按换轮递减。无计时保持手动。旧卡无需迁移。
+- `src/services/combat.ts` 保存 GM 本地历史，按房间和场景分隔。场景仅写入 `com.redsuite.obr/history-id` 标识。
+- `src/services/session.ts` 使用 `com.redsuite.obr/ops-v4` 频道同步团队检定和已揭示楼层。GM 后台负责校验玩家身份和结算。GM 与玩家视图使用不同存储键。
+- 彩色标识为 `public/icon.svg`，单色工具栏字标为 `public/action-icon.svg`。地图附件中的文字指定为 PLAIN，血条填充层始终高于底板。
 
 ## 1. 项目基础信息与线上地址
 
 - **项目名称**：Cyberpunk RED Suite（Owlbear Rodeo 2.0 跑团扩展插件）
-- **本地工作区**：`d:\桌面\CoopStudio\RED插件`
-- **参考规则书**：`d:\桌面\文件\04_跑团\赛博朋克红\RED\RED核心规则 & 各扩展角色卡\cyberpunkredcorerulebook.pdf`
 - **GitHub 账号 / 仓库**：https://github.com/circle1496-arch/cyberpunk-red-obr
 - **Owlbear Rodeo 安装地址（Manifest URL）**：
   ```text
@@ -35,7 +43,7 @@
   powershell -ExecutionPolicy Bypass -File .\deploy.ps1
   ```
   - **关键机制**：`vite.config.ts` 内置 `obrManifestBasePlugin`，读取环境变量 `VITE_BASE="/cyberpunk-red-obr/"` 后，会自动给 `dist/manifest.json` 中的 `icon`、`background_url`、`action.icon`、`action.popover` 补全子路径前缀。
-  - **发布方式说明**：用户当前本地 `gh` CLI 令牌具备 `repo` 权限但不含 `workflow` 权限，因此采用 `deploy.ps1` 将 `dist/` 强制推送到 `gh-pages` 分支，由 GitHub Pages（legacy 模式）自动发布，无需 GitHub Actions。
+  - **发布范围**：脚本推送本地 `main` 并强推构建产物到 `gh-pages`。发布前检查分支和工作区，确保构建内容与提交一致。日常验证只运行 `npm run build`。
 
 ---
 
@@ -59,33 +67,36 @@ flowchart LR
 
 | URL 参数 | 渲染组件 | 用途 |
 | --- | --- | --- |
-| 默认 / `?mode=panel&tab=<tab>&charId=<id>` | `App.tsx` | 主工作台（`characters` / `bestiary` / `dice` / `wiki` / `tokens` / `gm`） |
+| 默认 / `?mode=panel&tab=<tab>&charId=<id>` | `App.tsx` | 主工作台（`characters` / `bestiary` / `dice` / `wiki` / `netrunner` / `tokens` / `gm`） |
 | `?mode=hud` | `InitiativeHud.tsx` | 顶部横排立绘先攻悬浮窗（可收起、可拖拽、显示血量） |
 | `?mode=dock` | `QuickDock.tsx` | 左下角紧凑快捷栏（472px 单行胶囊，可收起至 86px、可拖拽） |
 | `?mode=search` | `QuickSearchBar.tsx` | 右上角快速搜索浮窗（可收起至 76px、可拖拽） |
 | `?mode=transition&title=...&subtitle=...&kicker=...&duration=...&variant=...` | `TransitionOverlay.tsx` | 全房转场横幅（播放完自动关闭） |
 | `?mode=quick-damage&tokenId=...` | `QuickTokenPopover.tsx` | 右键 Token 弹出的快速受击 / 治疗 / 修甲结算窗 |
-| `?mode=quick-status&tokenId=...` | `QuickTokenPopover.tsx` | 右键 Token 弹出的 6 项赛博状态标记窗 |
+| `?mode=quick-status&tokenId=...` | `QuickTokenPopover.tsx` | 右键 Token 弹出的 12 项赛博状态标记窗 |
 
 ---
 
 ## 4. 代码目录与文件职责
 
 - **配置与入口**
-  - `public/manifest.json` — Owlbear Rodeo 扩展清单（含 `background_url`，已移除 `autoplay` 与音乐功能，当前 `v3.6.0`）
+  - `public/manifest.json` — Owlbear Rodeo 扩展清单（含 `background_url`，已移除 `autoplay` 与音乐功能，当前 `v4.0.0`）
   - `public/icon.svg` & `public/icons/*.svg` — 扩展图标、工具栏与右键菜单图标（`damage` / `hpbar` / `sheet` / `status` / `template` / `trash`）
   - `index.html` / `background.html` — 主页面与后台页 HTML 入口
   - `vite.config.ts` — 多入口打包与 `manifest.json` 子路径自动重写插件
   - `deploy.ps1` — 构建 + 推送 `main` + 强推 `dist/` 至 `gh-pages` 一键脚本
 - **核心引擎与状态**
-  - `src/types/red.ts` — 全量 TypeScript 数据模型（角色卡、战斗单位、骰子记录、状态、光环、音乐、房间状态）
+  - `src/types/red.ts` — 全量 TypeScript 数据模型（角色卡、战斗单位、骰子记录、状态、光环、房间状态）
   - `src/utils/redRules.ts` — 赛博朋克红核心公式：Max HP、重伤阈值、死亡豁免、人性/共情、简化先攻 `1d10+REF`、受击穿透与护甲削减（爆头 ×2、AP -2 SP）、JSON 导入标准化
-  - `src/utils/redDice.ts` — 赛博朋克红掷骰引擎：1d10 检定（10 爆骰 / 1 倒扣）、Nd6 伤害（双 6 致命伤检测）、6 项状态元数据
+  - `src/utils/redDice.ts` — 赛博朋克红掷骰引擎：1d10 检定（10 爆骰 / 1 倒扣）、Nd6 伤害（双 6 致命伤检测）、12 项状态元数据
   - `src/services/obrBridge.ts` — Owlbear Rodeo SDK 封装（含脱离 OBR 时的 `localStorage` 本地预览降级）、浮窗位置记忆与防越界拖拽定位、Token 赛博血条/护甲标签/状态标签/战术光环渲染、时停/视口同步/转场/掷骰广播、战术范围模板放置
-  - `src/background.ts` — 持久化后台进程：自动弹出三大浮窗、注册右侧战术模板工具、注册 Token 右键菜单、监听广播与持久化 BGM 播放
+  - `src/background.ts` — 持久化后台进程：自动弹出三大浮窗、注册右侧战术模板工具、注册 Token 右键菜单、监听广播
   - `src/hooks/useRedSuite.ts` — 全局房间数据读写、Token 绑定、战斗/先攻/手动重排、角色卡 CRUD、受击结算、骰子记录、时停
   - `src/hooks/usePopoverDrag.ts` — 基于 `screenX / screenY` 与 `setPointerCapture` 的无抖动浮窗拖拽 Hook
+  - `src/hooks/useSharedRoster.ts` / `src/services/sharedRoster.ts` — 公开角色卡请求、分发、编辑授权与保存
 - **内置规则数据**
+  - `src/data/redEquipment.ts` — 装备资料
+  - `src/data/netCatalog.ts` — 黑客资料库，供 `src/components/NetrunnerReferencePanel.tsx` 速查
   - `src/data/presets.ts` — 官方护甲预设 + 3 张开箱即用示例角色卡（独狼 V、黑客露西、漩涡帮暴徒）
   - `src/data/redBestiary.ts` — 7 类核心规则书经典敌人图鉴（杂兵/安保/帮派头目/黑客/精锐独狼/赛博精神病/无人机）
   - `src/data/redWikiData.ts` — 单发射程 DV 表（p.173）、身体/头部 2d6 致命伤表（p.187-188）、护甲惩罚表（p.96）
@@ -117,14 +128,15 @@ flowchart LR
    - GM 可直接**左右拖拽立绘换位**、悬停点击 **`←/→` 微调顺序**、点击金色数字**手动修改先攻值**；玩家端只读。
    - 血量显示规则：GM 看到所有人精确 HP（如 `28/40`）；玩家看到己方 PC 精确 HP，对 NPC 仅显示颜色血条不显示数字。
    - 同名 Token 必须按唯一 `token.id` 独立加入战斗并自动编号（`#2`、`#3`），且 NPC 实例扣血互不影响。
-3. **角色卡与血条菜单仅 GM 可见**：
-   - 非 GM 玩家在左下角快捷栏、主工作台 Tab、Token 右键菜单（「查看 RED 角色卡」「显示/隐藏血条」）以及右上角搜索结果中均看不到角色卡与血条管理入口。
+3. **角色卡与血条权限（v3.7.1 实现）**：
+   - 玩家可从快捷栏和工作台查看公开角色卡，只有被 GM 指定的玩家可编辑对应卡。GM 端按发送者身份和原卡的 `editorPlayerId` 校验保存请求。
+   - NPC、敌人和 Mook 不进入公开名册。血条管理仍限 GM。旧交接中“所有角色卡入口仅 GM 可见”的描述已过时。
 4. **上方通知提示条策略**：
    - 关闭所有常规操作的 `OBR.notification.show` 顶部提示，**仅保留全房掷骰结果播报**（`notifyUser(..., true)`）。
 5. **明确移除项（禁止擅自加回）**：
    - **光源、墙体、门、迷雾挖空、碰撞检测**已应用户要求彻底删除（用户使用自己单独的光源/墙体扩展），请勿修改场景 `FOG` 图层或添加墙/光工具。
 6. **浮窗尺寸与交互红线**：
-   - Owlbear Rodeo 单个 Popover 存在约 `550–600px` 最大宽度上限，左下角快捷栏必须保持紧凑（当前 `528px` 纯文字短胶囊，收起 `86px`），避免右侧按钮和拖拽手柄被截断。
+   - Owlbear Rodeo 单个 Popover 存在约 `550–600px` 最大宽度上限，左下角快捷栏必须保持紧凑（当前 `472px` 纯文字短胶囊，收起 `86px`），避免右侧按钮和拖拽手柄被截断。
    - 三大浮窗（先攻栏、快捷栏、搜索栏）均需保留**收起/展开** + **六点拖拽手柄** + `localStorage` 位置记忆。
 7. **转场模板原则**：
    - 6 套内置赛博朋克红转场（高危交火 / 暗网潜入 / 休整期 / 夜之城区域过场 / 致命警报 / MAXTAC·创伤小组）必须永久保留；点击模板载入编辑区供临时修改角标/标题/副标题/风格/时长，不修改原始模板，同时提供 `▶` 直接播放原模板与「还原模板默认」。
@@ -135,10 +147,11 @@ flowchart LR
 
 | 键 / 频道 | 位置 | 说明 |
 | --- | --- | --- |
-| `com.redsuite.obr/room-data` | `OBR.room` metadata | 极简房间同步状态（仅 `combat`、`tokenLinks`、`tokenAuras`、`tokenStatuses`、`settings`，不含角色卡/骰子历史/长头像 URL，严格控制在 1–2KB 以内避免触及 OBR 16KB 房间上限） |
-| `obr_red_characters_v2_<roomId>` | `localStorage` + `BroadcastChannel` | GM 角色卡库本地持久化（按房间 ID 隔离，5MB+ 容量，跨浮窗毫秒级同步；首次加载自动迁移旧版房间元数据并瘦身） |
+| `com.redsuite.obr/room-data` | `OBR.room` metadata | 极简房间同步状态（仅 `combat`、`tokenLinks`、`tokenAuras`、`tokenStatuses`、`timers`、`settings`，不含角色卡/骰子历史/长头像 URL，注意 16KB 上限） |
+| `obr_red_characters_v2_<roomId>` | `localStorage` + `BroadcastChannel` | GM 角色卡库本地持久化（按房间 ID 隔离，跨浮窗同步；首次加载自动迁移旧版房间元数据并瘦身） |
 | `obr_red_dicelog_v2_<roomId>` | `localStorage` + `OBR.broadcast` | 掷骰历史记录（占房间元数据 0 字节，远端掷骰通过广播实时入库） |
-| `com.redsuite.obr/token-overlay` & `.../token-overlay-part` | `OBR.scene.items` metadata | 标记挂载在 Token 上的附件（`bar-bg`、`bar-fill`、`label`、`status-label`、`tactical-aura`） |
+| `com.redsuite.obr/public-roster-v1` | `OBR.broadcast` | 玩家请求公开角色卡、GM 分发和校验编辑请求 |
+| `com.redsuite.obr/token-overlay` & `.../token-overlay-part` | `OBR.scene.items` metadata | 标记挂载在 Token 上的附件（`bar-bg`、`bar-fill`、`label`、`status-0` 等独立文字、`tactical-aura`） |
 | `com.redsuite.obr/tactical-template` | `OBR.scene.items` metadata | 标记右侧工具放置的战术范围模板 |
 | `com.redsuite.obr/viewport-sync` | `OBR.broadcast` (`REMOTE`) | GM 视角同步 `{ position, scale }` |
 | `com.redsuite.obr/transition` | `OBR.broadcast` (`REMOTE`) + 本地直显 | 全房转场横幅 `TransitionPayload` |
@@ -150,16 +163,6 @@ flowchart LR
 
 ## 7. 已知注意事项与后续建议
 
-1. **OBR 房间元数据 16KB 限制提示**：
-   - 目前房间全量状态存在单个 `com.redsuite.obr/room-data` key 下；如果未来角色卡数量非常多（如 20+ 张且带大量文本/长头像 URL），接近 OBR 单 key 16KB 限制时可能出现写入静默失败。
-   - 此前曾尝试过未测试充分的 4-key 拆分导致先攻覆盖问题，现已干净回滚到稳定的 **`v3.5.5` (`439d816`)**。若后续确实需要扩容，建议将 `characters` 迁至 `OBR.scene` / 分片 key，并在写入前先 `await loadRoomData()` 拉取最新远端状态再合并，充分实测后再上线。
-2. **多选加入战斗与连续点击**：
-   - `v3.5.2`–`v3.5.3` 已修复右键多选过滤（改为 `some`）和同名 Token 自动编号；如果用户反馈在多个浮窗（如工作台与顶部先攻栏）之间交替快速添加先攻出现覆盖，优先检查 `useRedSuite.ts` 中 `commitData` 依赖本地 `dataRef.current` 而非远端最新 `OBR.room.getMetadata()` 的竞态问题（这是最常见的跨 iframe 写覆盖根因）。
-3. **GitHub 网络偶发 502**：
-   - 用户本地网络偶发到 `github.com:443` 的 502 超时；若 `deploy.ps1` 推送失败，通常重试一次即可成功，也可考虑额外配置 Cloudflare Pages / Vercel 镜像。
-
----
-
-## 8. 下一段对话接手提示词（可直接复制）
-
-> 请先阅读项目根目录的 `HANDOVER.md`，完整了解 `Cyberpunk RED Suite`（当前版本 `v3.5.5`，commit `439d816`）的架构、用户已确认的规则约束与部署方式。请严格遵守交接文档中的产品红线（不加回光源/墙体、保留简化 `1d10+REF` 先攻、角色卡与血条菜单仅 GM 可见、不恢复非掷骰顶部提示条）。了解完成后，请帮我处理以下新需求：……
+1. **角色卡备份**。GM 名册按房间保存在本机浏览器。换设备或清理站点数据前，先导出完整 JSON。玩家获取公开名册需要 GM 在线响应。
+2. **同步排查**。房间元数据仅保存 `RedSuiteRoomSyncData`。遇到多选或跨浮窗操作覆盖时，检查 `useRedSuite.ts` 调用的 `updateRoomSyncData`，用同名 Token 和连续操作复测。
+3. **回退边界**。v3.7.2 的 Token 所有权预览与同步已撤回。修改玩家编辑权限时，分别验证 GM、获授权玩家和其他玩家的读取与保存行为。

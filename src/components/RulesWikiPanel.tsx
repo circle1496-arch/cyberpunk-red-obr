@@ -1,3 +1,4 @@
+import {matches} from "../utils/search"
 import React, { useState } from "react";
 import { Dices } from "lucide-react";
 import {
@@ -12,6 +13,7 @@ import {
 type WikiSubTab = "range" | "crit" | "armor" | "formulas" | "actions" | "healing";
 
 export const RulesWikiPanel: React.FC = () => {
+  const [query,search]=useState("")
   const [subTab, setSubTab] = useState<WikiSubTab>("range");
   const [critTarget, setCritTarget] = useState<"body" | "head">("body");
   const [rolledCrit, setRolledCrit] = useState<{
@@ -20,6 +22,7 @@ export const RulesWikiPanel: React.FC = () => {
     entry: CriticalInjuryEntry;
   } | null>(null);
 
+  React.useEffect(()=>search(""),[subTab,critTarget]);
   const rollCriticalInjury = () => {
     const d1 = Math.floor(Math.random() * 6) + 1;
     const d2 = Math.floor(Math.random() * 6) + 1;
@@ -60,6 +63,7 @@ export const RulesWikiPanel: React.FC = () => {
         <button className={`btn btn-sm ${subTab === "healing" ? "btn-primary" : ""}`} onClick={() => setSubTab("healing")}>伤势与治疗</button>
       </div>
 
+      {["range","crit","armor"].includes(subTab)&&<input className="input" type="search" placeholder="在当前表内搜索…" value={query} onChange={e=>search(e.target.value)}/>}
       {subTab === "actions" && (
         <div className="card reference-stack">
           <strong>战斗与行动 · 核心规则 p.168–185</strong>
@@ -98,7 +102,7 @@ export const RulesWikiPanel: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {RANGE_DV_TABLE.map((row) => (
+              {RANGE_DV_TABLE.filter(r=>matches(query,r.weapon)).map((row) => (
                 <tr key={row.weapon}>
                   <td style={{ fontWeight: 700, whiteSpace: "nowrap" }}>{row.weapon}</td>
                   {row.dvs.map((dv, idx) => (
@@ -189,7 +193,7 @@ export const RulesWikiPanel: React.FC = () => {
               {critTarget === "body" ? "身体致命伤速查表 (p.187)" : "头部致命伤速查表 (p.188)"}
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-              {(critTarget === "body" ? BODY_CRIT_INJURIES : HEAD_CRIT_INJURIES).map((item) => (
+              {(critTarget === "body" ? BODY_CRIT_INJURIES : HEAD_CRIT_INJURIES).filter(r=>matches(query,r.name,r.roll,r.effect,r.fix)).map((item) => (
                 <div
                   key={item.roll}
                   style={{
@@ -232,7 +236,7 @@ export const RulesWikiPanel: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {ARMOR_RULE_TABLE.map((a) => (
+              {ARMOR_RULE_TABLE.filter(r=>matches(query,...Object.values(r))).map((a) => (
                 <tr key={a.name}>
                   <td style={{ fontWeight: 600 }}>{a.name}</td>
                   <td style={{ fontFamily: "var(--font-mono)", color: "var(--cyan)", textAlign: "center" }}>

@@ -1,3 +1,4 @@
+import {matches} from "../utils/search"
 import { RedCharacter } from "../types/red";
 import { createBlankCharacter, uid } from "../utils/redRules";
 import { createCatalogWeapon, WEAPON_CATALOG } from "./redEquipment";
@@ -352,9 +353,5 @@ export const RED_BESTIARY = [
 export const BESTIARY_PREVIEWS = RED_BESTIARY.map((entry) => ({ entry, sample: entry.build() }));
 
 export function findBestiaryEntries(query: string) {
-  const term = query.trim().toLowerCase();
-  return BESTIARY_PREVIEWS.filter(({ entry, sample }) =>
-    [sample.handle, entry.faction, entry.summary, ...sample.weapons.map((weapon) => weapon.name)]
-      .some((value) => value.toLowerCase().includes(term)),
-  );
+  return BESTIARY_PREVIEWS.filter(({entry,sample})=>matches(query,sample.handle,entry.faction,entry.summary,sample.role,...sample.skills.map(s=>s.name),...sample.weapons.map(w=>w.name)))
 }

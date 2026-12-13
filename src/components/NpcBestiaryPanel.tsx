@@ -1,3 +1,4 @@
+import {matches} from "../utils/search"
 import React, { useState } from "react";
 import { Swords, UserPlus, Shield } from "lucide-react";
 import { findBestiaryEntries, BestiaryEntry } from "../data/redBestiary";
@@ -23,10 +24,10 @@ export const NpcBestiaryPanel: React.FC<NpcBestiaryPanelProps> = ({
 
   const filtered = findBestiaryEntries(search).filter(({ entry }) => tierFilter === "all" || entry.tier === tierFilter);
   const query = search.trim().toLowerCase();
-  const weapons = WEAPON_CATALOG.filter((w) => `${w.name} ${w.skill} ${w.notes}`.toLowerCase().includes(query));
-  const armor = ARMOR_RULE_TABLE.filter((a) => a.name.toLowerCase().includes(query));
-  const gear = EQUIPMENT_REFERENCE.filter(([name, , detail]) => `${name} ${detail}`.toLowerCase().includes(query));
-  const defenses = NET_CATALOG.defenses.filter((d) => `${d.name} ${d.description}`.toLowerCase().includes(query));
+  const weapons = WEAPON_CATALOG.filter((w) => matches(query,`${w.name} ${w.skill} ${w.notes}`));
+  const armor = ARMOR_RULE_TABLE.filter((a) => matches(query,a.name));
+  const gear = EQUIPMENT_REFERENCE.filter(([name, , detail]) => matches(query,`${name} ${detail}`));
+  const defenses = NET_CATALOG.defenses.filter((d) => matches(query,`${d.name} ${d.description}`));
   const counts = { npc: filtered.length, weapons: weapons.length, armor: armor.length, gear: gear.length, defense: defenses.length };
 
   const handleQuickCombat = async (entry: BestiaryEntry) => {

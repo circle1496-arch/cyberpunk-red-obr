@@ -2,6 +2,19 @@
 
 专为 **赛博朋克红（Cyberpunk RED）** 设计的 [Owlbear Rodeo](https://www.owlbear.rodeo/) 2.0 跑团扩展插件，仿照 Full Suite 紧凑工作台风格构建。
 
+## v4.0.0
+
+[Owlbear Rodeo 安装清单](https://circle1496-arch.github.io/cyberpunk-red-obr/manifest.json) · [独立预览](https://circle1496-arch.github.io/cyberpunk-red-obr/)
+
+参阅[新版操作与验收说明](docs/V4.md)。安装依赖后可用 `npm test` 运行 Chrome 回归测试，再用 `npm run build` 构建。
+
+## 目录导航
+
+- [项目交接](HANDOVER.md) 记录版本基线、权限、同步机制和发布流程。
+- `src/` 存放源码，`public/` 存放插件清单和图标。根目录的 `index.html` 和 `background.html` 是构建入口。
+- `docs/reference/skills/` 存放本地属性技能总表（PDF、Excel），不提交到 Git，也不参与打包。
+- `node_modules/` 存放依赖及构建缓存，`dist/` 是构建产物。
+
 ## 核心功能
 
 1. **赛博朋克红自动先攻战斗追踪（`1d10 + REF`）**

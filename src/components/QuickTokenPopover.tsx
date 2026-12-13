@@ -1,5 +1,19 @@
 import React from "react";
-import { X } from "lucide-react";
+import {
+  X,
+  Flame,
+  ArrowDown,
+  TriangleAlert,
+  Zap,
+  EyeOff,
+  Ghost,
+  Droplet,
+  Biohazard,
+  Radio,
+  Link,
+  CloudMoon,
+  Skull,
+} from "lucide-react";
 import { useRedSuite } from "../hooks/useRedSuite";
 import { DamagePopover } from "./DamagePopover";
 import { calcMaxHp } from "../utils/redRules";
@@ -11,26 +25,18 @@ interface QuickTokenPopoverProps {
   tokenId: string;
 }
 
-export const QuickTokenPopover: React.FC<QuickTokenPopoverProps> = ({
-  mode,
-  tokenId,
-}) => {
+export const QuickTokenPopover: React.FC<QuickTokenPopoverProps> = ({ mode, tokenId }) => {
   const suite = useRedSuite();
+  const [duration, setDuration] = React.useState(0);
 
   if (!suite.ready) {
-    return (
-      <div style={{ padding: 12, color: "var(--text-muted)", fontSize: 12 }}>
-        加载中...
-      </div>
-    );
+    return <div style={{ padding: 12, color: "var(--text-muted)", fontSize: 12 }}>加载中...</div>;
   }
 
   if (suite.playerRole !== "GM") return <div className="card">此操作仅限 GM。</div>;
 
   const linkedCharId = suite.data.tokenLinks[tokenId];
-  const char = linkedCharId
-    ? suite.data.characters.find((c) => c.id === linkedCharId)
-    : undefined;
+  const char = linkedCharId ? suite.data.characters.find((c) => c.id === linkedCharId) : undefined;
   const comb = suite.data.combat.combatants.find((c) => c.tokenId === tokenId);
   const tokenInfo = suite.sceneTokens.find((t) => t.id === tokenId);
   const title = char?.handle || comb?.name || tokenInfo?.name || "地图 Token";
@@ -40,25 +46,13 @@ export const QuickTokenPopover: React.FC<QuickTokenPopoverProps> = ({
     const maxHp = useIndependentCombatant
       ? comb!.maxHp
       : char
-      ? calcMaxHp(char.stats.BODY, char.stats.WILL, char.maxHpOverride)
-      : 35;
-    const currentHp = useIndependentCombatant
-      ? comb!.currentHp
-      : char
-      ? char.currentHp
-      : maxHp;
+        ? calcMaxHp(char.stats.BODY, char.stats.WILL, char.maxHpOverride)
+        : 35;
+    const currentHp = useIndependentCombatant ? comb!.currentHp : char ? char.currentHp : maxHp;
     const headSp = useIndependentCombatant ? comb!.headSp : char ? char.armor.headSp : 11;
-    const headMaxSp = useIndependentCombatant
-      ? comb!.headMaxSp
-      : char
-      ? char.armor.headMaxSp
-      : 11;
+    const headMaxSp = useIndependentCombatant ? comb!.headMaxSp : char ? char.armor.headMaxSp : 11;
     const bodySp = useIndependentCombatant ? comb!.bodySp : char ? char.armor.bodySp : 11;
-    const bodyMaxSp = useIndependentCombatant
-      ? comb!.bodyMaxSp
-      : char
-      ? char.armor.bodyMaxSp
-      : 11;
+    const bodyMaxSp = useIndependentCombatant ? comb!.bodyMaxSp : char ? char.armor.bodyMaxSp : 11;
 
     return (
       <div style={{ padding: 8, display: "flex", flexDirection: "column", gap: 6 }}>
@@ -125,6 +119,20 @@ export const QuickTokenPopover: React.FC<QuickTokenPopoverProps> = ({
   }
 
   // Quick Status toggle
+  const icons = [
+    Flame,
+    ArrowDown,
+    TriangleAlert,
+    Zap,
+    EyeOff,
+    Ghost,
+    Droplet,
+    Biohazard,
+    Radio,
+    Link,
+    CloudMoon,
+    Skull,
+  ];
   const activeStatuses = suite.data.tokenStatuses?.[tokenId] || [];
 
   return (
@@ -136,8 +144,20 @@ export const QuickTokenPopover: React.FC<QuickTokenPopoverProps> = ({
         </button>
       </div>
 
+      <select className="select" value={duration} onChange={(e) => setDuration(+e.target.value)}>
+        <option value={0}>手动解除</option>
+        <option value={-1}>下次行动开始</option>
+        <option value={-2}>下次行动结束</option>
+        {Array.from({ length: 10 }, (_, i) => (
+          <option key={i} value={i + 1}>
+            {i + 1} 轮后解除
+          </option>
+        ))}
+      </select>
       <div className="grid-2" style={{ gap: 6 }}>
-        {TOKEN_STATUS_LIST.map((st) => {
+        {TOKEN_STATUS_LIST.map((st, i) => {
+          const Icon = icons[i],
+            n = suite.data.timers?.[tokenId]?.[st];
           const active = activeStatuses.includes(st);
           const meta = TOKEN_STATUS_META[st];
           return (
@@ -148,13 +168,23 @@ export const QuickTokenPopover: React.FC<QuickTokenPopoverProps> = ({
                 justifyContent: "flex-start",
                 borderColor: active ? meta.color : undefined,
               }}
-              onClick={() => suite.toggleTokenStatus(tokenId, st)}
+              onClick={() => suite.toggleTokenStatus(tokenId, st, duration)}
             >
-              {meta.short}
+              <Icon size={14} color={active ? "white" : meta.color} />
+              {meta.short} {active && (n === -1 ? "· 始" : n === -2 ? "· 终" : n ? n + "轮" : "✓")}
             </button>
           );
         })}
       </div>
+      <small>始 / 终为行动开始或结束。轮数在换轮时递减。重伤与濒死自动显示。</small>
+      <button
+        className="btn"
+        disabled={!activeStatuses.length}
+        onClick={() => suite.clearTokenStatuses(tokenId)}
+      >
+        清除手动状态
+      </button>
+      <small>{suite.lastLog}</small>
     </div>
   );
 };

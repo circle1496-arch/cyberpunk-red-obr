@@ -1,3 +1,5 @@
+import {matchCard} from "../utils/search"
+import {Skills} from "./Skills";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Plus,
@@ -20,9 +22,9 @@ import {
   DiceRollRecord,
   RedCharacter,
   RedRoleId,
-  RedSkill,
+
 } from "../types/red";
-import { rollRedCheck, rollRedDamage } from "../utils/redDice";
+import { rollRedDamage } from "../utils/redDice";
 import {
   calcCurrentEmp,
   calcDeathSave,
@@ -216,7 +218,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {/* Top bar */}
-        <div className="row-between">
+        <div className="row-between sheet-actions">
           <button
             className="btn btn-sm"
             onClick={() => {
@@ -245,6 +247,11 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
         {saveError && <div role="alert" className="card">{saveError}</div>}
 
         <fieldset className="reference-stack character-fields" disabled={!canEdit || saving}>
+        <nav className="row wrap">{["基础档案","核心属性","生命","护甲","技能库"].map((text,index)=><button key={text} className="btn btn-cyan btn-sm" onClick={()=>{
+          const cards=document.querySelectorAll(".character-fields > .card")
+          const target=index===4?document.getElementById("skills"):cards[index]
+          target?.scrollIntoView()
+        }}>{index===4?"跳至技能库":text}</button>)}</nav>
         {/* Basic Info */}
         <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <div className="card-title">基础档案 · HANDLE & ROLE</div>
@@ -803,121 +810,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
           ))}
         </div>
 
-        {/* Key Skills */}
-        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <div className="card-title">
-            <span>常用技能 · SKILLS</span>
-            <button
-              className="btn btn-sm"
-              onClick={() =>
-                setEditing({
-                  ...editing,
-                  skills: [
-                    ...editing.skills,
-                    { id: uid("sk"), name: "新技能", stat: "REF", level: 4 },
-                  ],
-                })
-              }
-            >
-              <Plus size={11} /> 添加
-            </button>
-          </div>
-          {editing.skills.map((s: RedSkill, idx) => {
-            const base = editing.stats[s.stat] + s.level;
-            return (
-              <div key={s.id} className="row">
-                <input
-                  className="input"
-                  style={{ flex: 2 }}
-                  value={s.name}
-                  onChange={(e) => {
-                    const next = [...editing.skills];
-                    next[idx] = { ...s, name: e.target.value };
-                    setEditing({ ...editing, skills: next });
-                  }}
-                />
-                <select
-                  className="select"
-                  style={{ width: 68 }}
-                  value={s.stat}
-                  onChange={(e) => {
-                    const next = [...editing.skills];
-                    next[idx] = {
-                      ...s,
-                      stat: e.target.value as keyof RedCharacter["stats"],
-                    };
-                    setEditing({ ...editing, skills: next });
-                  }}
-                >
-                  {STAT_KEYS.map((k) => (
-                    <option key={k} value={k}>
-                      {k}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="number"
-                  min={0}
-                  max={10}
-                  className="input input-num"
-                  style={{ width: 42 }}
-                  value={s.level}
-                  onChange={(e) => {
-                    const next = [...editing.skills];
-                    next[idx] = {
-                      ...s,
-                      level: Math.max(0, parseInt(e.target.value || "0", 10) || 0),
-                    };
-                    setEditing({ ...editing, skills: next });
-                  }}
-                />
-                <button
-                  className="btn btn-cyan btn-sm"
-                  style={{ minWidth: 50, padding: "4px 6px", fontFamily: "var(--font-mono)" }}
-                  title={`点击一键投掷 1d10 + ${base}${
-                    woundState === "seriously_wounded"
-                      ? " (重伤-2)"
-                      : woundState === "mortally_wounded"
-                      ? " (濒死-4)"
-                      : ""
-                  }`}
-                  onClick={() => {
-                    const penalty =
-                      woundState === "mortally_wounded"
-                        ? -4
-                        : woundState === "seriously_wounded"
-                        ? -2
-                        : 0;
-                    onRecordRoll(
-                      rollRedCheck({
-                        label:
-                          penalty === 0
-                            ? `${s.name} 检定`
-                            : `${s.name} 检定 (${penalty === -2 ? "重伤-2" : "濒死-4"})`,
-                        modifier: base + penalty,
-                        rollerName: editing.handle,
-                      })
-                    );
-                  }}
-                >
-                  <Dices size={11} /> +{base}
-                </button>
-                <button
-                  className="btn btn-ghost btn-icon"
-                  onClick={() =>
-                    setEditing({
-                      ...editing,
-                      skills: editing.skills.filter((x) => x.id !== s.id),
-                    })
-                  }
-                >
-                  <Trash2 size={12} />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-
+        <Skills c={editing} set={setEditing} roll={onRecordRoll}/>
         {/* Cyberware & Notes */}
         <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <div className="card-title">义体与备注 · CYBERWARE & NOTES</div>
@@ -956,15 +849,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
   const filtered = characters.filter((c) => {
     if (filter === "pc" && c.isNpc) return false;
     if (filter === "npc" && !c.isNpc) return false;
-    if (search.trim()) {
-      const q = search.trim().toLowerCase();
-      return (
-        c.handle.toLowerCase().includes(q) ||
-        ROLE_INFO[c.role].zh.toLowerCase().includes(q) ||
-        c.role.toLowerCase().includes(q)
-      );
-    }
-    return true;
+    return matchCard(search,c);
   });
 
   const linkedCounts = Object.values(tokenLinks).reduce<Record<string, number>>(
@@ -977,20 +862,23 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      {/* Action Toolbar */}
-      {isGm && <div className="row wrap">
+      <div className="roster-heading">
+        <h2>{isGm ? "角色名册" : "公开角色"}</h2>
+        <span>{filtered.length} / {characters.length}</span>
+      </div>
+      {isGm && <div className="roster-actions">
         <button
           className="btn btn-primary btn-sm"
           onClick={() => setEditing(createBlankCharacter())}
         >
-          <UserPlus size={13} /> 新建角色卡
+          <UserPlus size={13} /> 新建
         </button>
 
         <button
           className="btn btn-cyan btn-sm"
           onClick={() => fileInputRef.current?.click()}
         >
-          <Upload size={12} /> 导入 JSON
+          <Upload size={12} /> 导入
         </button>
         <input
           ref={fileInputRef}
@@ -1007,7 +895,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
             setShowImportModal((v) => !v);
           }}
         >
-          <FileJson size={12} /> 粘贴 JSON
+          <FileJson size={12} /> 粘贴
         </button>
 
         <button
@@ -1030,7 +918,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
           }
           title="导出全部角色卡为 JSON"
         >
-          <Download size={12} /> 全部导出
+          <Download size={12} /> 导出
         </button>
       </div>}
 
@@ -1068,7 +956,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
       <div className="row">
         <input
           className="input"
-          placeholder="搜索角色名 / 职业..."
+          placeholder="角色 / 玩家 / 职业 / 技能 / 义体"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -1087,7 +975,8 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
       {/* Character Cards */}
       {filtered.length === 0 ? (
         <div className="empty-state">
-          暂无匹配的赛博朋克红角色卡。点击上方「新建角色卡」或「导入 JSON」。
+          {characters.length ? "没有匹配的角色，请调整搜索词或筛选条件。" :
+            isGm ? "点击「新建」创建角色，或导入 JSON 名册。" : "暂无公开角色，请联系 GM。"}
         </div>
       ) : (
         filtered.map((char) => {
@@ -1100,7 +989,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
           const linkedNum = linkedCounts[char.id] || 0;
 
           return (
-            <div key={char.id} className="card" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div key={char.id} className="card roster-card" data-kind={char.isNpc ? "npc" : "pc"}>
               <div className="row-between">
                 <div className="row" style={{ minWidth: 0 }}>
                   <div className="avatar-thumb">
@@ -1126,7 +1015,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
                     >
                       {char.handle}
                     </div>
-                    <div className="row" style={{ gap: 4, marginTop: 2 }}>
+                    <div className="row wrap" style={{ gap: 4, marginTop: 2 }}>
                       <span className={`badge ${char.isNpc ? "badge-muted" : "badge-red"}`}>
                         {ROLE_INFO[char.role].zh}
                         {char.roleRank > 0 ? ` Lv.${char.roleRank}` : ""}

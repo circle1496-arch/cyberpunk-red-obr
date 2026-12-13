@@ -30,6 +30,8 @@ import {
 } from "./services/obrBridge";
 import { DiceRollRecord, RedSuiteRoomData, SceneTokenInfo } from "./types/red";
 import { rollRedInitiative, sortCombatants } from "./utils/redRules";
+import { registerSession } from "./services/session"
+import {openQuickSearch} from "./services/obrBridge"
 import { registerPublicRosterHost } from "./services/sharedRoster";
 
 /**
@@ -341,6 +343,8 @@ OBR.onReady(async () => {
     });
   }
   registerPublicRosterHost();
+  registerSession();
+  void openQuickSearch();
 
   await registerRightToolbarTools();
   await registerContextMenus();
