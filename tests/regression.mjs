@@ -298,7 +298,7 @@ try {
       );
     }
     await click("血条");
-    assert.equal(await p.locator(".vital-preview text").count(),3);
+    assert.deepEqual(await p.locator(".vital-preview text").allTextContents(), ["头 11", "躯 11", "HP 40/40"]);
     await p.getByLabel("显示护甲").click();
     await p.locator(".vital-preview text").nth(1).waitFor({state:"detached"});
     await p.getByLabel("显示护甲").click();
@@ -454,6 +454,30 @@ try {
     assert.deepEqual(errors, []);
     console.log("PASS initiative layout, arrow order, editing, turn scroll, collapse, player visibility");
     await p.close();
+  }
+  {
+    const p = await page();
+    await p.addInitScript(() => localStorage.setItem("com.redsuite.obr/ops-v4/standalone/host",
+      JSON.stringify({check:{rows:[{},{}]}})));
+    await p.goto(url + "?mode=dock");
+    await p.getByText("时停", {exact:true}).click();
+    await p.locator(".dock-btn-timestop").waitFor();
+    for (const width of [304,320,375,405,440,470,472]) {
+      await p.setViewportSize({width,height:50});
+      assert.ok(await p.locator(".dock-tools").evaluate(e =>
+        e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().bottom <= innerHeight));
+    }
+    await p.locator(".dock-brand").click();
+    await p.setViewportSize({width:100,height:50});
+    await p.locator(".dock-paused").waitFor();
+    assert.equal(await p.locator(".dock-pending").textContent(),"2");
+    assert.ok(await p.locator(".drag-handle").evaluate(e => e.getBoundingClientRect().right <= innerWidth));
+    await p.goto(url + "?mode=dock&compact=1");
+    await p.locator(".is-collapsed .dock-icon-btn:not(.drag-handle)").click();
+    await p.setViewportSize({width:472,height:50});
+    await p.locator(".dock-btn-timestop").waitFor();
+    assert.deepEqual(errors, []);
+    console.log("PASS quick dock, compact re-open, simultaneous indicators and sizing");
   }
 } finally {
   await browser?.close();

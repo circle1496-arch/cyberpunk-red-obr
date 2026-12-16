@@ -849,7 +849,7 @@ export async function moveFloatingPopover(
 
   await OBR.popover.open({
     id: spec.id,
-    url: spec.url,
+    url: key === "dock" && width === DOCK_COLLAPSED_WIDTH ? spec.url + "&compact=1" : spec.url,
     width,
     height,
     anchorReference: "POSITION",
@@ -929,6 +929,12 @@ export async function closeInitiativeHud(): Promise<void> {
   }
 }
 
+export const DOCK_COLLAPSED_WIDTH = 100;
+export async function expandedDockWidth() {
+  const { vw } = await getSafeViewportSize();
+  return Math.min(472, vw - 16);
+}
+
 export async function openQuickDock(): Promise<boolean> {
   if (!OBR.isAvailable) return false;
   try {
@@ -936,7 +942,7 @@ export async function openQuickDock(): Promise<boolean> {
     await OBR.popover.open({
       id: DOCK_POPOVER_ID,
       url: `${import.meta.env.BASE_URL}?mode=dock`,
-      width: 472,
+      width: await expandedDockWidth(),
       height: 50,
       anchorReference: "POSITION",
       anchorPosition: pos,

@@ -94,7 +94,7 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
 
         <div className="vital-options">
           <div className="vital-sample">
-            <VitalPreview settings={settings} stats={{hp:28, maxHp:40, headSp:8, headMaxSp:11, bodySp:11, bodyMaxSp:11, isNpc:false}} />
+            <VitalPreview settings={settings} stats={{hp:40, maxHp:40, headSp:11, headMaxSp:11, bodySp:11, bodyMaxSp:11, isNpc:false}} />
             <span>样式预览</span>
           </div>
           <div className="vital-toggles">
