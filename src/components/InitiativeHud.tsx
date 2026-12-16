@@ -251,6 +251,7 @@ export const InitiativeHud: React.FC = () => {
               const conditions = labels(suite.data, c.tokenId || "", c.currentHp, c.maxHp);
               // Keep the automatic wound visible even when several timed effects are active.
               if (wound !== "healthy" && conditions.length > 1) conditions.unshift(conditions.pop()!);
+              const owned = !gm && shared.characters.some(ch => ch.id === c.characterId && ch.editorPlayerId === OBR.player.id);
               const showExactHp = gm || !c.isNpc;
 
               return (
@@ -302,6 +303,7 @@ export const InitiativeHud: React.FC = () => {
                       <span className="hud-rank" aria-label={`第 ${idx + 1} 位`}>
                         {isActive && <Play size={10} fill="currentColor" />}
                         {String(idx + 1).padStart(2, "0")}
+                        {owned && "我"}
                         {c.hidden && <EyeOff size={11} />}
                       </span>
                       <span className="hud-id">
@@ -329,6 +331,7 @@ export const InitiativeHud: React.FC = () => {
                         <ChevronLeft size={17} />
                       </button>
                     )}
+                    {owned && <span className="hud-armor">头<br/>{c.headSp}</span>}
                     <div className="hud-initiative">
                       {gm && editingId === c.id ? (
                         <input type="number" className="hud-init-input" aria-label="修改先攻数值"
@@ -352,6 +355,7 @@ export const InitiativeHud: React.FC = () => {
                         {typeof c.roll === "number" ? `${c.roll}+${c.ref}` : `REF +${c.ref}`}
                       </span>
                     </div>
+                    {owned && <span className="hud-armor">躯<br/>{c.bodySp}</span>}
                     {gm && (
                       <button className="hud-order-btn" disabled={idx === visibleCombatants.length - 1}
                         title="右移一位" onClick={() => suite.moveCombatantBy(c.id, 1)}>

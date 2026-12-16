@@ -1,3 +1,5 @@
+import { independentNpc } from "../utils/linkedVitals";
+import { NpcInstances, type NpcContext } from "./NpcVitals";
 import {matchCard} from "../utils/search"
 import {Skills} from "./Skills";
 import React, { useEffect, useRef, useState } from "react";
@@ -18,7 +20,6 @@ import {
   Dices,
 } from "lucide-react";
 import {
-  DamageLocation,
   DiceRollRecord,
   RedCharacter,
   RedRoleId,
@@ -26,6 +27,7 @@ import {
 } from "../types/red";
 import { rollRedDamage } from "../utils/redDice";
 import {
+  applyRedDamage,
   calcCurrentEmp,
   calcDeathSave,
   calcMaxHp,
@@ -44,6 +46,7 @@ import { createCatalogWeapon, WEAPON_CATALOG } from "../data/redEquipment";
 import { DamagePopover } from "./DamagePopover";
 
 interface CharacterPanelProps {
+  npcContext?: NpcContext;
   characters: RedCharacter[];
   isGm?: boolean;
   viewerId?: string;
@@ -55,12 +58,6 @@ interface CharacterPanelProps {
   onImport: (chars: RedCharacter[]) => Promise<void>;
   onAddToCombat: (char: RedCharacter) => Promise<void>;
   onAddAllToCombat: (chars: RedCharacter[]) => Promise<void>;
-  onApplyDamage: (
-    charId: string,
-    rawDamage: number,
-    location: DamageLocation,
-    ap: boolean
-  ) => Promise<any>;
   onRecordRoll: (record: DiceRollRecord) => Promise<void>;
   onLog: (msg: string) => void;
 }
@@ -68,6 +65,7 @@ interface CharacterPanelProps {
 export const CharacterPanel: React.FC<CharacterPanelProps> = ({
   characters,
   isGm = true,
+  npcContext,
   viewerId,
   assignablePlayers = [],
   tokenLinks,
@@ -77,7 +75,6 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
   onImport,
   onAddToCombat,
   onAddAllToCombat,
-  onApplyDamage,
   onRecordRoll,
   onLog,
 }) => {
@@ -91,7 +88,13 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
   useEffect(() => {
     if (!isGm && editing && !latest) setEditing(null);
     else if (!canEdit && latest && editing !== latest) setEditing(latest);
-  }, [canEdit, editing, isGm, latest]);
+    else if (editing && latest && latest.updatedAt > editing.updatedAt && !saving &&
+      (isGm || editing.currentHp !== latest.currentHp || editing.armor !== latest.armor)) {
+      // Keep unsaved descriptive fields while following changes from other popovers.
+      setEditing({ ...editing, currentHp: latest.currentHp, armor: latest.armor,
+        currentLuck: latest.currentLuck, updatedAt: isGm ? latest.updatedAt : editing.updatedAt });
+    }
+  }, [canEdit, editing, isGm, latest, saving]);
 
   useEffect(() => {
     if (initialCharId && !didInitChar && characters.length > 0) {
@@ -100,7 +103,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
       setDidInitChar(true);
     }
   }, [initialCharId, didInitChar, characters]);
-  const [filter, setFilter] = useState<"all" | "pc" | "npc">("all");
+  const [filter, setFilter] = useState<"all" | "pc" | "npc" | "mine">("all");
   const [search, setSearch] = useState("");
   const [showImportModal, setShowImportModal] = useState(false);
   const [importText, setImportText] = useState("");
@@ -199,6 +202,20 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
       });
     };
 
+    const template = Boolean(npcContext && editing.isNpc && independentNpc(npcContext.data, editing.id));
+    const settle = async (next: RedCharacter) => {
+      setSaving(true);
+      setSaveError("");
+      try {
+        await onUpsert(next);
+        setEditing(next);
+      } catch (error) {
+        setSaveError(error instanceof Error ? error.message : "同步失败");
+      } finally {
+        setSaving(false);
+      }
+    };
+
     const handleSave = async () => {
       if (!canEdit || saving) return;
       setSaving(true);
@@ -244,6 +261,10 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
             </button> : <span className="badge badge-muted">只读</span>}
           </div>
         </div>
+        {!isGm && canEdit && latest && latest.updatedAt > editing.updatedAt &&
+          <div className="card" role="status">GM 已更新角色卡，生命和护甲已刷新。请重新载入后再编辑。
+            <button className="btn btn-sm" onClick={() => { setEditing(latest); setSaveError(""); }}>放弃草稿并重新载入</button>
+          </div>}
         {saveError && <div role="alert" className="card">{saveError}</div>}
 
         <fieldset className="reference-stack character-fields" disabled={!canEdit || saving}>
@@ -389,11 +410,11 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
         {/* Derived Combat Stats + HP/Humanity */}
         <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <div className="card-title">
-            <span>生命 / 重伤 / 人性 · VITALS</span>
+            <span>{template ? "模板默认值 · 单独结算请在下方选 Token" : "生命 / 重伤 / 人性 · VITALS"}</span>
             <button
               className="btn btn-sm btn-primary"
               onClick={() => setShowDamageBox((v) => !v)}
-              disabled={!isGm}
+              disabled={!isGm || template}
             >
               <Flame size={11} /> 受击结算
             </button>
@@ -516,7 +537,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
             </div>
           </div>
 
-          {isGm && showDamageBox && (
+          {isGm && !template && showDamageBox && (
             <DamagePopover
               currentHp={editing.currentHp}
               maxHp={maxHp}
@@ -524,47 +545,22 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
               headMaxSp={editing.armor.headMaxSp}
               bodySp={editing.armor.bodySp}
               bodyMaxSp={editing.armor.bodyMaxSp}
-              onApplyDamage={async (raw, loc, ap) => {
-                // Save current draft first so calculation matches
-                await onUpsert(editing);
-                const res = await onApplyDamage(editing.id, raw, loc, ap);
-                if (res) {
-                  setEditing((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          currentHp: res.newHp,
-                          armor: {
-                            ...prev.armor,
-                            headSp: loc === "head" ? res.spAfter : prev.armor.headSp,
-                            bodySp: loc === "body" ? res.spAfter : prev.armor.bodySp,
-                          },
-                        }
-                      : null
-                  );
-                }
+              onApplyDamage={(raw, loc, ap) => {
+                const res = applyRedDamage({ rawDamage: raw, location: loc, armorPiercing: ap,
+                  currentHp: editing.currentHp, headSp: editing.armor.headSp, bodySp: editing.armor.bodySp });
+                return settle({ ...editing, currentHp: res.newHp, armor: { ...editing.armor,
+                  headSp: loc === "head" ? res.spAfter : editing.armor.headSp,
+                  bodySp: loc === "body" ? res.spAfter : editing.armor.bodySp } });
               }}
-              onHeal={(amt) =>
-                setEditing({
-                  ...editing,
-                  currentHp: Math.min(maxHp, editing.currentHp + amt),
-                })
-              }
-              onRepairArmor={() =>
-                setEditing({
-                  ...editing,
-                  armor: {
-                    ...editing.armor,
-                    headSp: editing.armor.headMaxSp,
-                    bodySp: editing.armor.bodyMaxSp,
-                  },
-                })
-              }
+              onHeal={(amt) => settle({ ...editing, currentHp: Math.min(maxHp, editing.currentHp + amt) })}
+              onRepairArmor={() => settle({ ...editing, armor: { ...editing.armor,
+                headSp: editing.armor.headMaxSp, bodySp: editing.armor.bodyMaxSp } })}
               onClose={() => setShowDamageBox(false)}
             />
           )}
         </div>
 
+        {npcContext && latest?.isNpc && <NpcInstances key={latest.id} suite={npcContext} sheet={latest} />}
         {/* Armor SP */}
         <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <div className="card-title">
@@ -849,11 +845,14 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
 
   // --- LIST VIEW ---
   const filtered = characters.filter((c) => {
+    if (filter === "mine" && (!viewerId || c.editorPlayerId !== viewerId)) return false;
     if (filter === "pc" && c.isNpc) return false;
     if (filter === "npc" && !c.isNpc) return false;
     return matchCard(search,c);
   });
 
+  if (!isGm && viewerId) filtered.sort((a, b) =>
+    Number(b.editorPlayerId === viewerId) - Number(a.editorPlayerId === viewerId));
   const linkedCounts = Object.values(tokenLinks).reduce<Record<string, number>>(
     (acc, cid) => {
       acc[cid] = (acc[cid] || 0) + 1;
@@ -969,8 +968,10 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
           onChange={(e) => setFilter(e.target.value as any)}
         >
           <option value="all">全部</option>
-          <option value="pc">仅 PC</option>
-          <option value="npc">仅 NPC</option>
+          {isGm ? <>
+            <option value="pc">仅 PC</option>
+            <option value="npc">仅 NPC</option>
+          </> : <option value="mine">我的角色</option>}
         </select>
       </div>
 
@@ -1015,7 +1016,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
                         textOverflow: "ellipsis",
                       }}
                     >
-                      {char.handle}
+                      {!isGm && viewerId && char.editorPlayerId === viewerId && <span className="badge badge-cyan">我的</span>} {char.handle}
                     </div>
                     <div className="row wrap" style={{ gap: 4, marginTop: 2 }}>
                       <span className={`badge ${char.isNpc ? "badge-muted" : "badge-red"}`}>
@@ -1089,7 +1090,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
 
               <div className="row-between" style={{ fontSize: 11, color: "var(--text-muted)" }}>
                 <span>
-                  HP <strong style={{ color: "#fff" }}>{char.currentHp}</strong>/{maxHp}
+                  {npcContext && char.isNpc && independentNpc(npcContext.data, char.id) && "模板 "}HP <strong style={{ color: "#fff" }}>{char.currentHp}</strong>/{maxHp}
                   {wound === "seriously_wounded" && (
                     <span style={{ color: "var(--amber)", marginLeft: 5 }}>[重伤-2]</span>
                   )}
@@ -1102,6 +1103,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
                   <strong style={{ color: "var(--cyan)" }}>{char.armor.bodySp}</strong>
                 </span>
               </div>
+              {npcContext && char.isNpc && <NpcInstances suite={npcContext} sheet={char} />}
             </div>
           );
         })

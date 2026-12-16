@@ -1,6 +1,7 @@
+import { applySheet, cardId } from "../utils/linkedVitals";
 import OBR, { Player } from "@owlbear-rodeo/sdk";
 import { RedCharacter } from "../types/red";
-import { calcMaxHp, parseImportedCharactersJson } from "../utils/redRules";
+import { parseImportedCharactersJson } from "../utils/redRules";
 import {
   getStorageRoomId, loadCharactersLocal, loadRoomData, PLUGIN_ID,
   saveCharactersLocal, subscribeLocalBus, syncTokenOverlaysOnScene, updateRoomSyncData,
@@ -124,17 +125,8 @@ export function registerPublicRosterHost() {
         }
         try {
           const data = await loadRoomData();
-          if (data.combat.combatants.some((c) => c.characterId === updated.id && !c.isNpc)) {
-            const saved = await updateRoomSyncData((previous) => ({
-              ...previous,
-              combat: { ...previous.combat, combatants: previous.combat.combatants.map((c) =>
-                c.characterId !== updated.id || c.isNpc ? c : {
-                  ...c, ref: updated.stats.REF, currentHp: updated.currentHp,
-                  maxHp: calcMaxHp(updated.stats.BODY, updated.stats.WILL, updated.maxHpOverride),
-                  headSp: updated.armor.headSp, bodySp: updated.armor.bodySp,
-                  headMaxSp: updated.armor.headMaxSp, bodyMaxSp: updated.armor.bodyMaxSp,
-                }) },
-            }));
+          if (data.combat.combatants.some(c => cardId(data, c) === updated.id)) {
+            const saved = await updateRoomSyncData(previous => applySheet(previous, updated));
             await syncTokenOverlaysOnScene({ ...data, ...saved });
           } else {
             await syncTokenOverlaysOnScene(data);

@@ -1,3 +1,4 @@
+import { useSharedRoster } from "../hooks/useSharedRoster";
 import {matches,matchCard} from "../utils/search"
 import {catalog} from "../data/skills"
 import {NET_CATALOG} from "../data/netCatalog"
@@ -52,6 +53,7 @@ export const QuickSearchBar: React.FC = () => {
 
   const isGm = suite.ready && suite.playerRole === "GM";
 
+  const shared = useSharedRoster(suite.ready && suite.isObr && !isGm && focused && !!q, isGm);
   const results = useMemo(() => {
     if (!q) return null;
 
@@ -59,7 +61,7 @@ export const QuickSearchBar: React.FC = () => {
       ? suite.data.characters.filter(
           (c) => matchCard(q,c)
         )
-      : [];
+      : shared.characters.filter(c => matchCard(q,c));
 
     const bestiary = findBestiaryEntries(q);
 
@@ -74,7 +76,7 @@ export const QuickSearchBar: React.FC = () => {
     );
     const other=index.filter(x=>matches(q,x.type,x.name,x.detail)).sort((a,b)=>Number(matches(q,b.name))-Number(matches(q,a.name)))
     return { other, chars, bestiary, weapons, armors, crits };
-  }, [q, isGm, suite.data.characters]);
+  }, [q, isGm, suite.data.characters, shared.characters]);
 
   const totalCount = results
     ? results.other.length + results.chars.length +

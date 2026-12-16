@@ -1430,3 +1430,11 @@ details.ops[open] > *+* {margin-top:9px}
   .vital-options { gap:8px; }
   .vital-key { gap:4px 6px; }
 }
+
+.npc-instances { display:grid; gap:5px; min-width:0; padding:7px; background:#0c141e; border-left:2px solid var(--cyan); }
+.npc-instances strong { font-size:11px; color:var(--cyan); }
+.npc-instances > div > button { display:flex; width:100%; gap:7px; white-space:nowrap; }
+.npc-instances > div > button span { flex:1; min-width:0; text-align:left; overflow:hidden; text-overflow:ellipsis; }
+.npc-instances b { color:var(--amber); }
+.hud-armor { min-width:24px; text-align:center; color:var(--cyan); font:bold 11px/13px var(--font-sans); }
+.hud-armor:last-child { color:var(--gold); }

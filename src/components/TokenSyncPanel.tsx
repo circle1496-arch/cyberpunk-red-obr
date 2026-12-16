@@ -1,3 +1,5 @@
+import { NpcControls, type NpcContext } from "./NpcVitals";
+import { independentNpc, tokenVitals } from "../utils/linkedVitals";
 import React, { useState } from "react";
 import {
   Link2,
@@ -26,7 +28,8 @@ interface TokenSyncPanelProps {
   isObr: boolean;
   tokens: SceneTokenInfo[];
   characters: RedCharacter[];
-  combatTokenIds: Set<string>;
+  npcContext: NpcContext;
+  onSyncSheets: () => Promise<void>;
   tokenLinks: Record<string, string>;
   tokenAuras: Record<string, TokenAuraConfig>;
   settings: RedSuiteSettings;
@@ -51,7 +54,7 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
   isObr,
   tokens,
   characters,
-  combatTokenIds,
+  npcContext, onSyncSheets,
   tokenLinks,
   tokenAuras,
   settings,
@@ -66,6 +69,7 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
   onApplyDamageToCharacter,
   onUpsertCharacter,
 }) => {
+  const { combat } = npcContext.data;
   const [openDamageTokenId, setOpenDamageTokenId] = useState<string | null>(null);
 
   return (
@@ -92,6 +96,9 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
           </div>
         </div>
 
+        <button className="btn btn-cyan btn-sm" onClick={() => {
+          if (window.confirm("用已绑定角色卡的 HP、护甲和反应值更新先攻与地图？共用模板的 NPC 保留独立血量和护甲损耗。")) void onSyncSheets();
+        }}>按角色卡同步先攻与地图</button>
         <div className="vital-options">
           <div className="vital-sample">
             <VitalPreview settings={settings} stats={{hp:40, maxHp:40, headSp:11, headMaxSp:11, bodySp:11, bodyMaxSp:11, isNpc:false}} />
@@ -148,14 +155,17 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
         </div>
       ) : (
         tokens.map((tok) => {
-          const linkedCharId = tokenLinks[tok.id] || "";
-          const char = characters.find((c) => c.id === linkedCharId);
-          const maxHp = char
-            ? calcMaxHp(char.stats.BODY, char.stats.WILL, char.maxHpOverride)
-            : 0;
+          const entry = combat.combatants.find(c => c.tokenId === tok.id);
+          const linkedCharId = tokenLinks[tok.id] || entry?.characterId || "";
+          const sheet = characters.find(c => c.id === linkedCharId);
+          const instance = sheet?.isNpc && independentNpc(npcContext.data, sheet.id) ? tokenVitals(npcContext.data, tok.id, sheet) : undefined;
+          const char = instance && sheet ? { ...sheet, currentHp: instance.currentHp,
+            armor: { ...sheet.armor, headSp: instance.headSp, bodySp: instance.bodySp,
+              headMaxSp: instance.headMaxSp, bodyMaxSp: instance.bodyMaxSp } } : sheet;
+          const maxHp = instance?.maxHp ?? (char ? calcMaxHp(char.stats.BODY, char.stats.WILL, char.maxHpOverride) : 0);
           const wound = char ? getWoundState(char.currentHp, maxHp) : "healthy";
           const isDamageOpen = openDamageTokenId === tok.id && Boolean(char);
-          const inCombat = combatTokenIds.has(tok.id);
+          const inCombat = Boolean(entry);
 
           return (
             <div
@@ -366,7 +376,7 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
                   </div>
                   <div className="row-between" style={{ fontSize: 11 }}>
                     <span style={{ color: "var(--text-muted)" }}>
-                      HP <strong style={{ color: "#fff" }}>{char.currentHp}</strong>/{maxHp}
+                      {instance && "独立 "}HP <strong style={{ color: "#fff" }}>{char.currentHp}</strong>/{maxHp}
                       {wound === "seriously_wounded" && (
                         <span style={{ color: "var(--amber)", marginLeft: 5 }}>
                           [重伤 -2]
@@ -385,7 +395,8 @@ export const TokenSyncPanel: React.FC<TokenSyncPanelProps> = ({
                   </div>
 
                   {isDamageOpen && (
-                    <DamagePopover
+                    instance && sheet ? <NpcControls suite={npcContext} token={tok.id} sheet={sheet}
+                      close={() => setOpenDamageTokenId(null)} /> : <DamagePopover
                       currentHp={char.currentHp}
                       maxHp={maxHp}
                       headSp={char.armor.headSp}

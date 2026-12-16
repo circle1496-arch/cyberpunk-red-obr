@@ -152,6 +152,7 @@ export interface DiceRollRecord {
  */
 export interface RedSuiteRoomSyncData {
   combat: CombatState;
+  npcVitals?: Record<string, [number, number, number]>; // outside initiative: HP, head SP, body SP
   tokenLinks: Record<string, string>; // tokenId -> characterId
   tokenAuras: Record<string, TokenAuraConfig>; // tokenId -> tactical circle aura
   timers?: Record<string,Record<string,number>>;

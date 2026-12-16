@@ -60,6 +60,7 @@ try {
           combat: { combatants: [c] },
           tokenLinks: {},
         };
+        obr.room.getMetadata = async () => ({});
         const sync = () => m.syncTokenOverlaysOnScene(data);
         const check = (ok, msg) => {
           if (!ok) throw Error(msg);
@@ -218,6 +219,25 @@ try {
         c.hidden = true;
         await sync();
         check(!items[1].visible, "hide");
+        const npc = {id:"guard", isNpc:true, currentHp:20, maxHpOverride:20,
+          stats:{BODY:4,WILL:3}, armor:{headSp:4,bodySp:4,headMaxSp:4,bodyMaxSp:4}};
+        data.characters=[npc];
+        data.tokenLinks={token:"guard",other:"guard"};
+        data.tokenStatuses={};
+        data.settings={showTokenOverlay:true,showTokenHealthBar:true,showArmorArcs:true};
+        items.push({...items[0],id:"other",position:{x:330,y:100}});
+        data.combat.combatants=[];
+        const beforeHit=structuredClone(data);
+        data.npcVitals={token:[7,4,3]};
+        await m.syncTokenOverlaysOnScene(beforeHit);
+        const read=(token,key)=>items.find(i=>i.attachedTo===token && i.metadata[m.OVERLAY_PART_KEY]===key)?.text.plainText;
+        check(read("token","vital-value")==="重伤" && read("other","vital-value")==="健康" &&
+          read("token","vital-body-value")==="躯 3" && read("other","vital-body-value")==="躯 4",
+          "late redraw respects current NPC health and armor without revealing exact HP");
+        data.combat.combatants=[{...c,characterId:"guard",isNpc:true,currentHp:15,maxHp:20,hidden:false}];
+        delete data.npcVitals;
+        await m.syncTokenOverlaysOnScene(beforeHit);
+        check(read("token","vital-value")==="健康" && !read("token","status-0"),"heal clears wound");
         Object.defineProperty(obr, "isAvailable", { value: false, configurable: true });
         const u = await import("/src/services/session.ts");
         const cards = m.loadCharactersLocal();
@@ -478,6 +498,75 @@ try {
     await p.locator(".dock-btn-timestop").waitFor();
     assert.deepEqual(errors, []);
     console.log("PASS quick dock, compact re-open, simultaneous indicators and sizing");
+  }
+  {
+    const context = await browser.newContext({viewport:{width:460,height:640}});
+    context.setDefaultTimeout(5000);
+    context.on("weberror", err => errors.push(err.error().message));
+    const p = await context.newPage();
+    await p.goto(url);
+    await p.waitForSelector(".roster-card");
+    await p.evaluate(async () => {
+      const m = await import("/src/services/obrBridge.ts");
+      const sheet = m.loadCharactersLocal().find(c => c.id === "preset_mook_booster");
+      const pair = ["demo_token_1", "demo_token_2"].map(id =>
+        m.buildCombatantFromCharacter(sheet, {id,name:"守卫",visible:true}));
+      await m.updateRoomSyncData(d => ({ ...d, tokenLinks: Object.fromEntries(pair.map(c => [c.id, sheet.id])),
+        combat: {...d.combat, combatants:pair} }));
+    });
+    const hud = await p.context().newPage(), quick = await p.context().newPage();
+    hud.setDefaultTimeout(5000);
+    quick.setDefaultTimeout(5000);
+    await hud.goto(url+"?mode=hud");
+    await quick.goto(url+"?mode=quick-damage&tokenId=demo_token_1");
+    const rows = p.locator(".npc-instances > div > button");
+    await rows.first().waitFor();
+    assert.equal(await rows.count(),2);
+    await quick.getByText("结算伤害",{exact:true}).click();
+    await hud.locator(".hud-hp").first().filter({hasText:"10/20"}).waitFor();
+    await rows.first().filter({hasText:"10/20"}).waitFor();
+    assert.match(await rows.nth(1).textContent(),/20\/20/);
+    assert.deepEqual(await hud.locator(".hud-hp").allTextContents(),["10/20","20/20"]);
+    await rows.first().click();
+    await p.locator(".npc-instances input[placeholder=伤害]").fill("3");
+    await p.locator(".npc-instances").getByTitle("回复生命值").click();
+    await quick.getByText("独立 HP 13/20").waitFor();
+    await p.evaluate(async () => {
+      const m = await import("/src/services/obrBridge.ts");
+      await m.updateRoomSyncData(d => ({...d,combat:{...d.combat,combatants:[]}}));
+    });
+    await quick.reload();
+    await quick.getByText("独立 HP 13/20").waitFor();
+    await quick.getByTitle("恢复头/躯干护甲至满 SP").click();
+    await rows.first().filter({hasText:/躯 4/}).waitFor();
+    await quick.getByPlaceholder("伤害").fill("2");
+    await quick.getByTitle("回复生命值").click();
+    await rows.first().filter({hasText:"15/20"}).waitFor();
+    await p.evaluate(async () => {
+      const m = await import("/src/services/obrBridge.ts");
+      const sheet = m.loadCharactersLocal().find(c => c.id === "preset_mook_booster");
+      if (sheet.currentHp !== 20 || sheet.armor.bodySp !== 4) throw Error("template mutated");
+      await m.updateRoomSyncData(d => ({...d,combat:{...d.combat,combatants:Object.keys(d.tokenLinks)
+        .map(id => m.buildCombatantFromCharacter(sheet,{id,name:"守卫",visible:true}))}}));
+    });
+    await hud.locator(".hud-hp").first().filter({hasText:"15/20"}).waitFor();
+    assert.deepEqual(await hud.locator(".hud-hp").allTextContents(),["15/20","20/20"]);
+    await quick.setViewportSize({width:320,height:290});
+    assert.ok(await quick.locator("fieldset").evaluate(e=>e.getBoundingClientRect().bottom <= innerHeight &&
+      e.getBoundingClientRect().right <= innerWidth), "quick NPC controls fit popover");
+    await quick.getByLabel("独立生命值").fill("7");
+    await quick.getByText("仅修改此 Token").click();
+    await rows.first().filter({hasText:"7/20"}).waitFor();
+    await hud.locator(".hud-hp").first().filter({hasText:"7/20"}).waitFor();
+    assert.deepEqual(await hud.locator(".hud-hp").allTextContents(),["7/20","20/20"]);
+    await p.goto(url+"?tab=tokens");
+    p.on("dialog", dialog => dialog.accept());
+    await p.getByText("按角色卡同步先攻与地图").click();
+    await p.getByText(/已按角色卡同步/).waitFor();
+    await p.getByText(/独立 HP 7\/20/).first().waitFor();
+    assert.deepEqual(errors, []);
+    await context.close();
+    console.log("PASS shared NPCs: sheet, popover, HUD, token panel, removal, healing and re-entry");
   }
 } finally {
   await browser?.close();

@@ -1,3 +1,4 @@
+import { applySheet, cardId, independentNpc, tokenVitals, setTokenVitals } from "../utils/linkedVitals";
 import {advance} from "../utils/conditions"
 import {recordChange,recordCard} from "../services/combat"
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -28,6 +29,7 @@ import {
   isObrAvailable,
   loadCharactersLocal,
   loadRoomData,
+  loadRoomSyncData,
   mergeRoomSyncData,
   notifyUser,
   ROOM_META_KEY,
@@ -66,13 +68,15 @@ export function useRedSuite() {
       try {
         if (OBR.isAvailable && await OBR.player.getRole() !== "GM") return null;
         const roomId = getStorageRoomId();
-        const latestChars = loadCharactersLocal(roomId);
         let previous!: RedSuiteRoomSyncData;
-        const savedSync = await updateRoomSyncData((prev) => { previous=prev; return updater(prev, latestChars) });
+        const savedSync = await updateRoomSyncData((prev) => {
+          previous = prev;
+          return updater(prev, loadCharactersLocal(roomId));
+        });
         await recordChange(previous,savedSync).catch(console.warn);
         const hydrated: RedSuiteRoomData = {
           ...savedSync,
-          characters: latestChars,
+          characters: loadCharactersLocal(roomId),
           diceLog: dataRef.current.diceLog,
         };
         dataRef.current = hydrated;
@@ -232,12 +236,12 @@ export function useRedSuite() {
       const prior=loadCharactersLocal().find(c=>c.id===char.id)
       if(prior && prior.updatedAt>char.updatedAt && prior.currentLuck!==char.currentLuck)
         throw Error("幸运值已有变动，请重新打开角色卡，避免覆盖团队检定。")
-      const updatedChar = { ...char, updatedAt: Date.now() };
-      const maxHp = calcMaxHp(
-        updatedChar.stats.BODY,
-        updatedChar.stats.WILL,
-        updatedChar.maxHpOverride
-      );
+      if (prior && prior.updatedAt > char.updatedAt && (prior.currentHp !== char.currentHp ||
+          prior.armor.headSp !== char.armor.headSp || prior.armor.bodySp !== char.armor.bodySp))
+        throw Error("生命或护甲已更新，请重新打开角色卡再修改。");
+      const maxHp = calcMaxHp(char.stats.BODY, char.stats.WILL, char.maxHpOverride);
+      const updatedChar = { ...char, currentHp: Math.min(maxHp, Math.max(0, char.currentHp)),
+        updatedAt: Math.max(Date.now(), (prior?.updatedAt || 0) + 1) };
 
       const nextChars = commitCharacters((prevChars) => {
         const exists = prevChars.some((c) => c.id === updatedChar.id);
@@ -246,44 +250,13 @@ export function useRedSuite() {
           : [updatedChar, ...prevChars];
       });
 
-      const hasCombatMatch = dataRef.current.combat.combatants.some(
-        (comb) => comb.characterId === updatedChar.id
-      );
-
-      if(prior&&!hasCombatMatch) await recordCard(prior,updatedChar,dataRef.current).catch(console.warn)
-      if (hasCombatMatch) {
-        await commitSyncData((prev) => {
-          const combatants = prev.combat.combatants.map((comb) => {
-            if (comb.characterId !== updatedChar.id) return comb;
-            // Don't overwrite individual NPC instance HP in combat when editing NPC template
-            if (comb.isNpc) {
-              return {
-                ...comb,
-                ref: updatedChar.stats.REF,
-                maxHp,
-                headMaxSp: updatedChar.armor.headMaxSp,
-                bodyMaxSp: updatedChar.armor.bodyMaxSp,
-              };
-            }
-            return {
-              ...comb,
-              ref: updatedChar.stats.REF,
-              currentHp: updatedChar.currentHp,
-              maxHp,
-              headSp: updatedChar.armor.headSp,
-              headMaxSp: updatedChar.armor.headMaxSp,
-              bodySp: updatedChar.armor.bodySp,
-              bodyMaxSp: updatedChar.armor.bodyMaxSp,
-              isNpc: Boolean(updatedChar.isNpc),
-            };
-          });
-          return { ...prev, combat: { ...prev.combat, combatants } };
-        });
+      const state = await loadRoomSyncData({ migrateLegacy: false });
+      if (state.combat.combatants.some(c => cardId(state, c) === char.id)) {
+        const saved = await commitSyncData((prev, cards) => applySheet(prev, cards.find(c => c.id === char.id) || updatedChar));
+        if (!saved) throw Error("本地已保存，房间同步失败。请在血条页重试同步。");
       } else {
-        await syncTokenOverlaysOnScene({
-          ...dataRef.current,
-          characters: nextChars,
-        });
+        if (prior) await recordCard(prior, updatedChar, state).catch(console.warn);
+        await syncTokenOverlaysOnScene({ ...dataRef.current, ...state, characters: nextChars });
       }
       setLastLog(`已保存角色卡：${updatedChar.handle}`);
     },
@@ -347,7 +320,7 @@ export function useRedSuite() {
           : undefined;
 
         const combatants = prev.combat.combatants.map((comb) => {
-          if (comb.tokenId !== tokenId) return comb;
+          if (comb.tokenId !== tokenId || (char && prev.tokenLinks[tokenId] === char.id && comb.characterId === char.id)) return comb;
           if (!char) return { ...comb, characterId: undefined };
           const maxHp = calcMaxHp(char.stats.BODY, char.stats.WILL, char.maxHpOverride);
           return {
@@ -713,23 +686,51 @@ export function useRedSuite() {
     [commitSyncData]
   );
 
+  const adjustNpc = useCallback(async (token: string, id: string,
+    action: { kind: "damage"; raw: number; location: DamageLocation; ap: boolean } |
+      { kind: "heal"; amount: number } | { kind: "repair" } | { kind: "hp"; value: number }) => {
+    const saved = await commitSyncData((d, cards) => {
+      const sheet = cards.find(c => c.id === id);
+      const entry = d.combat.combatants.find(c => c.tokenId === token);
+      if (!sheet?.isNpc || (d.tokenLinks[token] || entry?.characterId) !== id || !independentNpc(d, id))
+        throw Error("NPC 绑定发生变化，请刷新后重试。");
+      const v = tokenVitals(d, token, sheet);
+      if (action.kind === "heal") return setTokenVitals(d, token, { ...v, currentHp: Math.min(v.maxHp, v.currentHp + action.amount) });
+      if (action.kind === "repair") return setTokenVitals(d, token, { ...v, headSp: v.headMaxSp, bodySp: v.bodyMaxSp });
+      if (action.kind === "hp") return setTokenVitals(d, token, { ...v, currentHp: Math.max(0, Math.min(v.maxHp, action.value)) });
+      const result = applyRedDamage({ ...v, location: action.location, rawDamage: action.raw, armorPiercing: action.ap });
+      return setTokenVitals(d, token, { currentHp: result.newHp,
+        headSp: action.location === "head" ? result.spAfter : v.headSp,
+        bodySp: action.location === "body" ? result.spAfter : v.bodySp });
+    });
+    if (!saved) throw Error("未能同步这个 NPC，请检查房间权限、绑定和存储空间。");
+  }, [commitSyncData]);
+
+  const syncSheets = useCallback(async () => {
+    const saved = await commitSyncData((state, cards) =>
+      cards.reduce((d, card) => applySheet(d, card), state));
+    if (saved) setLastLog("已按角色卡同步先攻与地图，共用模板的 NPC 保留独立血量。");
+  }, [commitSyncData]);
+
   const updateCombatant = useCallback(
     async (combatantId: string, patch: Partial<Combatant>, resort = false) => {
-      let updatedPc: Combatant | undefined;
+      const changesVitals = patch.currentHp !== undefined || patch.headSp !== undefined || patch.bodySp !== undefined;
 
-      const saved = await commitSyncData((prev) => {
-        const activeId = prev.combat.active
-          ? prev.combat.combatants[prev.combat.turnIndex]?.id
-          : undefined;
-
-        let combatants = prev.combat.combatants.map((c) => {
-          if (c.id !== combatantId) return c;
-          const nextC = { ...c, ...patch };
-          if (nextC.characterId && !nextC.isNpc) {
-            updatedPc = nextC;
-          }
-          return nextC;
-        });
+      if (changesVitals) {
+        const d = await loadRoomSyncData({ migrateLegacy: false });
+        const entry = d.combat.combatants.find(c => c.id === combatantId);
+        if (!entry) return;
+        const sheet = loadCharactersLocal().find(ch => ch.id === cardId(d, entry));
+        if (sheet && !(sheet.isNpc && independentNpc(d, sheet.id))) {
+          await upsertCharacter({ ...sheet, currentHp: patch.currentHp ?? sheet.currentHp,
+            armor: { ...sheet.armor, headSp: patch.headSp ?? sheet.armor.headSp,
+              bodySp: patch.bodySp ?? sheet.armor.bodySp } });
+          return;
+        }
+      }
+      await commitSyncData((prev) => {
+        const activeId = prev.combat.active ? prev.combat.combatants[prev.combat.turnIndex]?.id : undefined;
+        let combatants = prev.combat.combatants.map(c => c.id === combatantId ? { ...c, ...patch } : c);
 
         if (resort) {
           combatants = sortCombatants(combatants);
@@ -745,28 +746,8 @@ export function useRedSuite() {
         };
       });
 
-      // Sync HP / SP / REF back to linked local PC Character Sheet (only PCs so duplicate NPC tokens stay independent)
-      if (saved && updatedPc && updatedPc.characterId) {
-        const u = updatedPc;
-        commitCharacters((prevChars) =>
-          prevChars.map((ch) => {
-            if (ch.id !== u.characterId) return ch;
-            return {
-              ...ch,
-              currentHp: u.currentHp,
-              stats: { ...ch.stats, REF: u.ref },
-              armor: {
-                ...ch.armor,
-                headSp: u.headSp,
-                bodySp: u.bodySp,
-              },
-              updatedAt: Date.now(),
-            };
-          })
-        );
-      }
     },
-    [commitCharacters, commitSyncData]
+    [commitSyncData, upsertCharacter]
   );
 
   const reorderCombatants = useCallback(
@@ -1122,6 +1103,8 @@ export function useRedSuite() {
     addAllSceneTokensToCombat,
     rollAllInitiatives,
     rollSingleInitiative,
+    adjustNpc,
+    syncSheets,
     updateCombatant,
     reorderCombatants,
     moveCombatantBy,

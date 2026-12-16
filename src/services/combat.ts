@@ -1,3 +1,4 @@
+import { independentNpc } from "../utils/linkedVitals";
 import type { RedSuiteRoomSyncData as State, RedCharacter } from "../types/red";
 import OBR from "@owlbear-rodeo/sdk";
 import {
@@ -11,6 +12,7 @@ import {
 import { labels } from "../utils/conditions";
 const snap = (d: State) => ({
   combat: d.combat,
+  npcVitals: d.npcVitals,
   tokenStatuses: d.tokenStatuses,
   timers: d.timers || {},
 });
@@ -157,7 +159,7 @@ export async function undo(key: string, time: number) {
       const x = d.combat.combatants.find((t) => t.id === c.id)!;
       if (
         !c.characterId ||
-        c.isNpc ||
+        (c.isNpc && independentNpc(d, c.characterId)) ||
         (x.currentHp === c.currentHp && x.headSp === c.headSp && x.bodySp === c.bodySp)
       )
         continue;
@@ -176,7 +178,7 @@ export async function undo(key: string, time: number) {
         updatedAt: Date.now(),
       }));
     }
-    return { ...d, ...log.before };
+    return { ...d, ...log.before, npcVitals: log.before.npcVitals };
   });
   const characters = loadCharactersLocal().map((v) => changes.get(v.id)?.(v) || v);
   if (changes.size && !saveCharactersLocal(characters)) throw Error("战斗已恢复，角色卡写入失败");

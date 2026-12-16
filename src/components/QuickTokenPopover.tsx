@@ -1,3 +1,5 @@
+import { NpcControls } from "./NpcVitals";
+import { independentNpc, tokenVitals } from "../utils/linkedVitals";
 import React from "react";
 import {
   X,
@@ -35,14 +37,22 @@ export const QuickTokenPopover: React.FC<QuickTokenPopoverProps> = ({ mode, toke
 
   if (suite.playerRole !== "GM") return <div className="card">此操作仅限 GM。</div>;
 
-  const linkedCharId = suite.data.tokenLinks[tokenId];
-  const char = linkedCharId ? suite.data.characters.find((c) => c.id === linkedCharId) : undefined;
   const comb = suite.data.combat.combatants.find((c) => c.tokenId === tokenId);
+  const linkedCharId = suite.data.tokenLinks[tokenId] || comb?.characterId;
+  const char = linkedCharId ? suite.data.characters.find((c) => c.id === linkedCharId) : undefined;
   const tokenInfo = suite.sceneTokens.find((t) => t.id === tokenId);
   const title = char?.handle || comb?.name || tokenInfo?.name || "地图 Token";
 
   if (mode === "quick-damage") {
-    const useIndependentCombatant = Boolean(comb && (comb.isNpc || !char));
+    if (char?.isNpc && independentNpc(suite.data, char.id)) {
+      const v = tokenVitals(suite.data, tokenId, char);
+      return <div style={{padding:8}}>
+        <div className="row-between"><strong>{comb?.name || tokenInfo?.name || title}</strong>
+          <span>独立 HP {v.currentHp}/{v.maxHp}</span></div>
+        <NpcControls suite={suite} token={tokenId} sheet={char} close={closeQuickTokenPopover} />
+      </div>;
+    }
+    const useIndependentCombatant = Boolean(comb && !char);
     const maxHp = useIndependentCombatant
       ? comb!.maxHp
       : char

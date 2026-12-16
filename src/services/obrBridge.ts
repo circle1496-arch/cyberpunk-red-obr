@@ -1,3 +1,4 @@
+import { tokenVitals, transferVitals } from "../utils/linkedVitals";
 import {labels} from "../utils/conditions"
 import OBR, { buildShape, buildText, buildPath, isImage, isPath, isText, Item, type Image } from "@owlbear-rodeo/sdk";
 import {
@@ -225,6 +226,7 @@ export function sanitizeRoomSyncData(data: Partial<RedSuiteRoomSyncData>): RedSu
         return slim;
       }),
     },
+    ...(merged.npcVitals ? { npcVitals: merged.npcVitals } : {}),
     tokenLinks: merged.tokenLinks,
     tokenAuras: merged.tokenAuras,
     timers: merged.timers,
@@ -243,6 +245,7 @@ export function mergeRoomSyncData(saved?: Partial<RedSuiteRoomSyncData>): RedSui
       turnIndex: typeof saved.combat?.turnIndex === "number" ? saved.combat.turnIndex : 0,
       combatants: Array.isArray(saved.combat?.combatants) ? saved.combat.combatants : [],
     },
+    npcVitals: saved.npcVitals,
     tokenLinks:
       saved.tokenLinks && typeof saved.tokenLinks === "object" ? saved.tokenLinks : {},
     tokenAuras:
@@ -621,7 +624,7 @@ export function updateRoomSyncData(
 ): Promise<RedSuiteRoomSyncData> {
   const run = async (): Promise<RedSuiteRoomSyncData> => {
     const latest = await loadRoomSyncData({ migrateLegacy: false });
-    const next = sanitizeRoomSyncData(updater(latest));
+    const next = transferVitals(latest, sanitizeRoomSyncData(updater(latest)));
     return await saveRoomSyncData(next);
   };
   const withRoomLock = () => navigator.locks
@@ -1043,7 +1046,7 @@ export async function openQuickTokenPopover(
       id: QUICK_POPOVER_ID,
       url: `${import.meta.env.BASE_URL}?${qs.toString()}`,
       width: mode === "quick-damage" ? 320 : 280,
-      height: mode === "quick-damage" ? 215 : 400,
+      height: mode === "quick-damage" ? 290 : 400,
       ...(anchorElementId?{anchorElementId}:{anchorReference:"POSITION" as const,anchorPosition:{left:Math.round((await getSafeViewportSize()).vw/2),top:180}}),
       anchorOrigin: { horizontal: "CENTER", vertical: "BOTTOM" },
       transformOrigin: { horizontal: "CENTER", vertical: "TOP" },
@@ -1271,6 +1274,18 @@ export async function syncTokenOverlaysOnScene(data: RedSuiteRoomData): Promise<
 async function reconcileTokenOverlays(data: RedSuiteRoomData): Promise<void> {
   try {
     if (await OBR.player.getRole() !== "GM" || !(await OBR.scene.isReady())) return;
+    // A queued repaint may carry a snapshot from before the last heal or turn.
+    const latest = (await OBR.room.getMetadata())[ROOM_META_KEY] as Partial<RedSuiteRoomSyncData> | undefined;
+    if (latest) data = { ...data, ...mergeRoomSyncData(latest) };
+    const room = getStorageRoomId();
+    if (room !== "standalone") {
+      // Rendering is read-only. Never initialize a missing roster from a repaint.
+      const raw = localStorage.getItem(LOCAL_CHARS_STORAGE_PREFIX + room);
+      if (raw) {
+        const current = JSON.parse(raw);
+        if (Array.isArray(current?.characters)) data = { ...data, characters: current.characters };
+      }
+    }
     const allItems = await OBR.scene.items.getItems();
     // Auras are drawings. Only include drawings explicitly tagged by this extension.
     const existingOverlays = allItems.filter((item) =>
@@ -1314,14 +1329,11 @@ async function reconcileTokenOverlays(data: RedSuiteRoomData): Promise<void> {
         const token = tokenMap.get(tokenId);
         const char = data.characters.find((c) => c.id === charId);
         if (token && char) {
-          const maxHp = calcMaxHp(char.stats.BODY, char.stats.WILL, char.maxHpOverride);
+          const v = tokenVitals(data, tokenId, char);
           desired.set(tokenId, {
-            hp: char.currentHp,
-            maxHp,
-            headSp: char.armor.headSp,
-            headMaxSp: char.armor.headMaxSp,
-            bodySp: char.armor.bodySp,
-            bodyMaxSp: char.armor.bodyMaxSp,
+            hp: v.currentHp, maxHp: v.maxHp,
+            headSp: v.headSp, headMaxSp: v.headMaxSp,
+            bodySp: v.bodySp, bodyMaxSp: v.bodyMaxSp,
             visible: token.visible,
             isNpc: Boolean(char.isNpc),
           });
@@ -1333,12 +1345,7 @@ async function reconcileTokenOverlays(data: RedSuiteRoomData): Promise<void> {
       string,
       { radiusMeters: number; color: string; visible: boolean }
     >();
-    // An older queued refresh must not recreate an aura after the GM turned it off.
-    let auras = data.tokenAuras || {};
-    if (Object.keys(auras).length || existingOverlays.some(item => item.metadata[OVERLAY_PART_KEY] === "tactical-aura")) {
-      const latest = (await OBR.room.getMetadata())[ROOM_META_KEY] as Partial<RedSuiteRoomSyncData> | undefined;
-      if (latest) auras = latest.tokenAuras || {};
-    }
+    const auras = data.tokenAuras || {};
     for (const [tid, cfg] of Object.entries(auras)) {
       const tok = tokenMap.get(tid);
       if (tok && cfg?.enabled) {
@@ -1388,7 +1395,7 @@ async function reconcileTokenOverlays(data: RedSuiteRoomData): Promise<void> {
       if(!tok)continue
       const c=data.combat.combatants.find(c=>c.tokenId===id)
       const ch=data.characters.find(ch=>ch.id===data.tokenLinks[id])
-      const list=labels(data,id,c?.currentHp??ch?.currentHp,c?.maxHp??(ch&&calcMaxHp(ch.stats.BODY,ch.stats.WILL,ch.maxHpOverride)))
+      const list=labels(data,id,c?.currentHp??data.npcVitals?.[id]?.[0]??ch?.currentHp,c?.maxHp??(ch&&calcMaxHp(ch.stats.BODY,ch.stats.WILL,ch.maxHpOverride)))
       list.forEach((l,i)=>{
         const row=Math.floor(i/3),cols=Math.min(3,list.length-row*3)
         const part = "status-" + i;

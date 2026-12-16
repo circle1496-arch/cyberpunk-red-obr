@@ -1,6 +1,6 @@
 import {History,Team} from "./components/Operations"
 import {NetworkBoard} from "./components/Network"
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import OBR from "@owlbear-rodeo/sdk";
 import { Users, Skull, BookOpen, Link2, Sliders, PanelTop, Dices, Network } from "lucide-react";
 import { useRedSuite } from "./hooks/useRedSuite";
@@ -42,16 +42,6 @@ export const App: React.FC = () => {
   const suite = useRedSuite();
   const isGm = suite.playerRole === "GM";
   const sharedRoster = useSharedRoster(suite.ready && suite.isObr, isGm);
-
-  const combatTokenIds = useMemo(
-    () =>
-      new Set(
-        suite.data.combat.combatants
-          .map((c) => c.tokenId)
-          .filter((id): id is string => Boolean(id))
-      ),
-    [suite.data.combat.combatants]
-  );
 
   useEffect(() => {
     let timer: number | null = null;
@@ -180,6 +170,7 @@ export const App: React.FC = () => {
         {activeTab === "characters" && (
           <CharacterPanel
             key={suite.playerRole}
+            npcContext={isGm ? suite : undefined}
             isGm={isGm}
             viewerId={suite.isObr && !isGm ? OBR.player.id : undefined}
             assignablePlayers={sharedRoster.players}
@@ -193,7 +184,6 @@ export const App: React.FC = () => {
               await suite.addCharacterToCombat(char);
             }}
             onAddAllToCombat={suite.addAllCharactersToCombat}
-            onApplyDamage={suite.applyDamageToCharacter}
             onRecordRoll={suite.recordDiceRoll}
             onLog={suite.setLastLog}
           />
@@ -231,7 +221,8 @@ export const App: React.FC = () => {
             isObr={suite.isObr}
             tokens={suite.sceneTokens}
             characters={suite.data.characters}
-            combatTokenIds={combatTokenIds}
+            npcContext={suite}
+            onSyncSheets={suite.syncSheets}
             tokenLinks={suite.data.tokenLinks}
             tokenAuras={suite.data.tokenAuras || {}}
             settings={suite.data.settings}
