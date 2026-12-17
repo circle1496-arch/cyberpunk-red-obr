@@ -1,9 +1,9 @@
 {
   "name": "Cyberpunk RED Suite",
-  "version": "4.1.4",
+  "version": "4.2.0",
   "manifest_version": 1,
   "author": "RED Suite",
-  "description": "赛博朋克红 (Cyberpunk RED) 跑团全功能套件：角色技能库、团队检定、横排先攻、Token 血条与状态计时、战斗撤销、网行者楼层板和全局速查。",
+  "description": "赛博朋克红 (Cyberpunk RED) 跑团全功能套件：内置动态雾、名册快照、团队检定、横排先攻、Token 血条与状态计时、战斗撤销、网行者楼层板和全局速查。",
   "icon": "/cyberpunk-red-obr/icon.svg",
   "background_url": "/cyberpunk-red-obr/background.html",
   "action": {

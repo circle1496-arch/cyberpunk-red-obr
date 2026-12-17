@@ -1,0 +1,12 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>RED 光源设置</title>  <script type="module" crossorigin src="/cyberpunk-red-obr/assets/light-Xf-b0a1D.js"></script>
+  <link rel="modulepreload" crossorigin href="/cyberpunk-red-obr/assets/modulepreload-polyfill-B5Qt9EMX.js">
+  <link rel="modulepreload" crossorigin href="/cyberpunk-red-obr/assets/index-DBuWCV04.js">
+  <link rel="stylesheet" crossorigin href="/cyberpunk-red-obr/assets/styles-AHeMdTKC.css">
+</head>
+<body style="padding:8px"><form style="display:grid;gap:6px">
+<label>半径（格） <input class="input" type="number" name="radius" min="0.1" step="any" required style="width:76px"></label>
+<div class="row"><select name="kind" class="input"><option value="PRIMARY">主光源</option><option value="SECONDARY">环境光</option></select>
+<select name="edge" class="input"><option value="soft">柔光</option><option value="hard">硬边</option></select></div>
+<div class="row"><select name="angle" class="input"><option value="360">全向</option><option value="60">锥形</option></select>
+<select name="turn" class="input"><option>0</option><option>90</option><option>180</option><option>270</option></select>°</div>
+<div class="row"><button class="btn btn-primary btn-sm" disabled>应用</button><button type="button" class="btn btn-sm" disabled>移除光源</button><small role="status"></small></div></form></body></html>
