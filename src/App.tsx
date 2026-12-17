@@ -1,3 +1,4 @@
+import { RosterRecovery } from "./components/RosterRecovery";
 import {History,Team} from "./components/Operations"
 import {NetworkBoard} from "./components/Network"
 import React, { useEffect, useState } from "react";
@@ -70,6 +71,12 @@ export const App: React.FC = () => {
       </div>
     );
   }
+
+  if (suite.initFailed) return <main style={{padding:16, overflow:"auto", height:"100vh"}}>
+    <h2>初始化失败，已暂停操作</h2>
+    <p>请检查房间连接和浏览器存储。请勿清除站点数据。</p>
+    {isGm ? <RosterRecovery failed /> : <button className="btn" onClick={() => location.reload()}>重新连接</button>}
+  </main>;
 
   const activeTab: PanelTabId =
     !isGm && tab === "tokens" ? "characters" : tab;
@@ -164,6 +171,7 @@ export const App: React.FC = () => {
 
       {/* Main Content */}
       <main key={activeTab} className="app-body">
+        {isGm && activeTab === "characters" && <RosterRecovery />}
         {!isGm && activeTab === "characters" && sharedRoster.status && (
           <div className="card" role="status">{sharedRoster.status}</div>
         )}

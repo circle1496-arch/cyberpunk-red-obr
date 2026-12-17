@@ -22,7 +22,7 @@ import {
   buildCombatantFromCharacter,
   createDefaultRoomData,
   focusTokenOnMap,
-  getSceneTokens,
+  getSceneTokens, sceneTokensFrom,
   getSelectedSceneTokens,
   getStorageRoomId,
   getUniqueCombatantName,
@@ -46,7 +46,8 @@ import {
   sortCombatants,
 } from "../utils/redRules";
 
-export function useRedSuite() {
+export function useRedSuite(watchTokens = true) {
+  const [initFailed, setInitFailed] = useState(false);
   const [ready, setReady] = useState(false);
   const [isObr, setIsObr] = useState(false);
   const [playerRole, setPlayerRole] = useState<"GM" | "PLAYER">(() => isObrAvailable() ? "PLAYER" : "GM");
@@ -122,6 +123,7 @@ export function useRedSuite() {
   }, []);
 
   useEffect(() => {
+    let disposed = false;
     let cleanupFns: Array<() => void> = [];
 
     const subscribeLocal = () =>
@@ -160,7 +162,8 @@ export function useRedSuite() {
         const initial = await loadRoomData();
         dataRef.current = initial;
         setData(initial);
-        const tokens = await getSceneTokens();
+        const tokens = watchTokens ? await getSceneTokens() : [];
+        if (disposed) return;
         setSceneTokens(tokens);
         setReady(true);
         cleanupFns = [subscribeLocal()];
@@ -168,6 +171,7 @@ export function useRedSuite() {
       }
 
       OBR.onReady(async () => {
+        if (disposed) return;
         setIsObr(true);
         try {
           const role = await OBR.player.getRole();
@@ -176,7 +180,8 @@ export function useRedSuite() {
           const initial = await loadRoomData();
           dataRef.current = initial;
           setData(initial);
-          await refreshTokens();
+          if (watchTokens) await refreshTokens();
+          if (disposed) return;
 
           const unsubLocal = subscribeLocal();
 
@@ -200,21 +205,24 @@ export function useRedSuite() {
             setPlayerRole(p.role);
           });
 
-          const unsubSceneReady = OBR.scene.onReadyChange(async (sceneReady) => {
-            if (sceneReady) {
-              await refreshTokens();
-              await syncTokenOverlaysOnScene(dataRef.current);
-            } else {
-              setSceneTokens([]);
-            }
-          });
-
-          const unsubItems = OBR.scene.items.onChange(async () => {
-            await refreshTokens();
-          });
-
-          cleanupFns = [unsubLocal, unsubRoom, unsubPlayer, unsubSceneReady, unsubItems];
+          cleanupFns = [unsubLocal, unsubRoom, unsubPlayer];
+          // The background owns repainting. Floating windows only need token labels and visibility.
+          if (watchTokens) cleanupFns.push(
+            OBR.scene.onReadyChange(ready => {
+              if (ready) void refreshTokens().catch(console.warn);
+              else setSceneTokens([]);
+            }),
+            OBR.scene.items.onChange(items => {
+              const next = sceneTokensFrom(items);
+              setSceneTokens(prev => next.length === prev.length && next.every((t,i) => {
+                const old = prev[i];
+                return old.id===t.id && old.visible===t.visible && old.name===t.name &&
+                  old.imageUrl===t.imageUrl && old.layer===t.layer;
+              }) ? prev : next);
+            })
+          );
         } catch (err) {
+          setInitFailed(true);
           console.warn("[RED Suite] OBR init warning:", err);
         } finally {
           setReady(true);
@@ -222,12 +230,13 @@ export function useRedSuite() {
       });
     };
 
-    init();
+    init().catch(() => { setInitFailed(true); setReady(true); });
 
     return () => {
+      disposed = true;
       cleanupFns.forEach((fn) => fn());
     };
-  }, [refreshTokens]);
+  }, [refreshTokens, watchTokens]);
 
   // --- Character Operations (Local GM Roster + Sync linked PCs in Combat/Overlays) ---
   const upsertCharacter = useCallback(
@@ -239,6 +248,8 @@ export function useRedSuite() {
       if (prior && prior.updatedAt > char.updatedAt && (prior.currentHp !== char.currentHp ||
           prior.armor.headSp !== char.armor.headSp || prior.armor.bodySp !== char.armor.bodySp))
         throw Error("生命或护甲已更新，请重新打开角色卡再修改。");
+      if (prior && prior.updatedAt > char.updatedAt)
+        throw Error("角色卡已有更新，请重新载入后再编辑。");
       const maxHp = calcMaxHp(char.stats.BODY, char.stats.WILL, char.maxHpOverride);
       const updatedChar = { ...char, currentHp: Math.min(maxHp, Math.max(0, char.currentHp)),
         updatedAt: Math.max(Date.now(), (prior?.updatedAt || 0) + 1) };
@@ -1084,7 +1095,7 @@ export function useRedSuite() {
   );
 
   return {
-    ready,
+    initFailed, ready,
     isObr,
     playerRole,
     data,

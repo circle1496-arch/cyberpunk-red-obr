@@ -1,3 +1,4 @@
+import {testFog} from "./fog.mjs";
 import { chromium } from "playwright-core";
 import { createServer } from "vite";
 import assert from "node:assert/strict";
@@ -13,6 +14,125 @@ try {
     p.on("pageerror", (e) => errors.push(e.message));
     p.setDefaultTimeout(6000);
     return p;
+  }
+  await testFog(await page(),url);
+  {
+    const p = await page();
+    await p.goto(url);
+    await p.waitForSelector(".roster-card");
+    const id = await p.evaluate(async () => {
+      const bridge = await import("/src/services/obrBridge.ts");
+      const { snapshots, rosterPrefix, decodeRoster } = await import("/src/services/rosterStorage.ts");
+      const check = (ok, message) => { if (!ok) throw Error(message); };
+      const rejects = fn => { try { fn(); } catch { return true; } return false; };
+      const room = "standalone", key = rosterPrefix + room;
+      const cards = bridge.loadCharactersLocal();
+      const original = localStorage.getItem(key);
+      for (const invalid of ["", "{", "null", "{}", '{"initialized":true,"characters":[{}]}',
+        JSON.stringify({initialized:true,characters:[cards[0],cards[0]]})]) {
+        localStorage.setItem(key, invalid);
+        check(rejects(() => bridge.loadCharactersLocal()), "invalid read");
+        check(!bridge.saveCharactersLocal(cards) && localStorage.getItem(key) === invalid, "invalid overwrite");
+      }
+      localStorage.removeItem(key);
+      check(rejects(() => bridge.loadCharactersLocal()) && localStorage.getItem(key) === null, "missing with snapshots");
+      localStorage.setItem(key, original);
+      const get = Storage.prototype.getItem, set = Storage.prototype.setItem;
+      Storage.prototype.getItem = function(k) {
+        if (k === key) throw new DOMException("Denied", "SecurityError");
+        return get.call(this,k);
+      };
+      check(rejects(() => bridge.loadCharactersLocal()) && !bridge.saveCharactersLocal([]), "read denied");
+      Storage.prototype.getItem = get;
+      check(localStorage.getItem(key) === original, "read failure preserved");
+      const other = "other";
+      bridge.loadCharactersLocal(other, []);
+      check(bridge.loadCharactersLocal(other).length === 0, "valid empty room");
+      const old = JSON.stringify({initialized:true, characters:cards});
+      localStorage.setItem(rosterPrefix + "full", old);
+      Storage.prototype.setItem = function(k,v) {
+        if (k.includes("snapshots") || k === key) throw new DOMException("Full","QuotaExceededError");
+        return set.call(this,k,v);
+      };
+      check(!bridge.saveCharactersLocal([], "full") && localStorage.getItem(rosterPrefix+"full") === old, "backup quota");
+      check(!bridge.saveCharactersLocal([]) && localStorage.getItem(key) === original, "primary quota");
+      Storage.prototype.setItem = set;
+      for (let n=0;n<7;n++) {
+        cards[0].handle = "test-" + n;
+        check(bridge.saveCharactersLocal(cards), "save");
+      }
+      const list = snapshots(room);
+      check(list.length === 5 && decodeRoster(list[0].raw)[0].handle === "test-6", "rotation");
+      check(rejects(() => bridge.restoreRoster(room,list[1].raw,original)), "stale restore");
+      check(bridge.loadCharactersLocal()[0].handle === "test-6", "stale preserved");
+      const extra = {...cards[0],id:"new-card"};
+      bridge.saveCharactersLocal([...cards,extra]);
+      bridge.restoreRoster(room,list[1].raw,localStorage.getItem(key));
+      check(bridge.loadCharactersLocal().some(c => c.id === extra.id), "keep newer IDs");
+      check(bridge.loadCharactersLocal(other).length === 0, "room isolation");
+      const sync = await bridge.loadRoomSyncData();
+      sync.tokenLinks = {testToken:cards[0].id};
+      await bridge.saveRoomSyncData(sync);
+      localStorage.setItem(key,"damaged-data");
+      return cards[0].id;
+    });
+    await p.reload();
+    await p.getByText("初始化失败，已暂停操作").waitFor();
+    const restore = p.getByRole("button",{name:"恢复快照"}).first();
+    p.once("dialog", d => d.dismiss());
+    await restore.click();
+    assert.equal(await p.evaluate(() => localStorage.getItem("obr_red_characters_v2_standalone")), "damaged-data");
+    p.once("dialog", d => d.accept());
+    await restore.click();
+    await p.waitForSelector(".roster-card");
+    await p.reload();
+    await p.waitForSelector(".roster-card");
+    assert.deepEqual(await p.evaluate(async () => {
+      const m = await import("/src/services/obrBridge.ts");
+      const data = await m.loadRoomData();
+      return [data.characters[0].id, data.characters[0].handle, data.tokenLinks.testToken,
+        Object.keys(localStorage).some(k => k.startsWith("obr_red_rescue_") && localStorage[k] === "damaged-data")];
+    }), [id,"test-5",id,true]);
+    assert.deepEqual(errors, []);
+    await p.locator('[title="编辑角色卡"]').first().click();
+    await p.locator(".character-fields input").first().fill("stale draft");
+    await p.evaluate(async () => {
+      const m = await import("/src/services/obrBridge.ts");
+      const cards = m.loadCharactersLocal();
+      cards[0].handle = "newer edit";
+      cards[0].updatedAt += 1000;
+      if (!m.saveCharactersLocal(cards)) throw Error("newer edit failed");
+    });
+    await p.getByRole("button", {name:"保存角色卡"}).click();
+    await p.getByRole("alert").filter({hasText:"角色卡已有更新"}).waitFor();
+    assert.equal(await p.evaluate(async () =>
+      (await import("/src/services/obrBridge.ts")).loadCharactersLocal()[0].handle), "newer edit");
+    await p.evaluate(async () => {
+      const { default: obr } = await import(performance.getEntriesByType("resource")
+        .find(x => x.name.includes("owlbear-rodeo_sdk.js")).name);
+      const m = await import("/src/services/obrBridge.ts");
+      const cards = m.loadCharactersLocal();
+      Object.defineProperty(obr, "isAvailable", {value:true, configurable:true});
+      Object.defineProperty(obr.room, "id", {value:"migration"});
+      obr.player.getRole = async () => "GM";
+      const meta = { [m.ROOM_META_KEY]: {characters:cards, tokenLinks:{t:cards[0].id}} };
+      obr.room.getMetadata = async () => meta;
+      let writes = 0;
+      obr.room.setMetadata = async patch => { writes++; Object.assign(meta,patch); };
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(k,v) {
+        if (k.endsWith("migration")) throw Error("quota");
+        return set.call(this,k,v);
+      };
+      await m.loadRoomSyncData().catch(() => {});
+      if (writes || !meta[m.ROOM_META_KEY].characters) throw Error("legacy lost on failed migration");
+      Storage.prototype.setItem = set;
+      await m.loadRoomSyncData();
+      if (writes !== 1 || m.loadCharactersLocal()[0].id !== cards[0].id ||
+          meta[m.ROOM_META_KEY].tokenLinks.t !== cards[0].id) throw Error("legacy migration");
+    });
+    await p.close();
+    console.log("PASS roster corruption, blocked storage, quota, rotation, isolation, restore, IDs and token links");
   }
   {
     const p = await page();

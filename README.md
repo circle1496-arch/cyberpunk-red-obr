@@ -2,6 +2,16 @@
 
 专为 **赛博朋克红（Cyberpunk RED）** 设计的 [Owlbear Rodeo](https://www.owlbear.rodeo/) 2.0 跑团扩展插件，仿照 Full Suite 紧凑工作台风格构建。
 
+## v4.2.0
+
+整合版采用 [GNU GPL v3](LICENSE)，不提供担保。[下载对应源码](https://github.com/circle1496-arch/cyberpunk-red-obr/archive/refs/tags/v4.2.0.zip) · [构建步骤](docs/DYNAMIC_FOG.md)
+
+- GM 可在「场控」按场景开启[内置动态雾](docs/DYNAMIC_FOG.md)。默认关闭。启用前请先停用独立 Dynamic Fog，避免重复墙体和光源。已有地图建议先在副本中检查门和照明。
+- 「场控」和玩家「浮窗」支持诊断与恢复。GM 可按需检查全队状态。
+- GM 名册新增读取保护和[本机快照恢复](docs/V4.md)。清理站点数据或换设备前仍需另存 JSON。
+
+本版通过本地 Chrome、真实 WASM 和模拟 OBR 测试，真实多人房间尚待验收。第三方组件见 [声明](public/RED-Third-Party.txt)。
+
 ## v4.1.4
 
 共用 NPC 卡的 Token 独立记录 HP 和护甲。GM 可在角色卡逐个结算，玩家可筛选「我的角色」并在先攻栏查看自己的护甲。

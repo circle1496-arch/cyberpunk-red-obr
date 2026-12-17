@@ -30,7 +30,7 @@ const index=[
  ...Object.entries(TOKEN_STATUS_META).map(([key,k])=>({type:'状态',name:k.zh,detail:key+' · 右键 Token 管理'}))
 ]
 export const QuickSearchBar: React.FC = () => {
-  const suite = useRedSuite();
+  const suite = useRedSuite(false);
   const [query, setQuery] = useState("");
   const [focused, setFocused] = useState(false);
   const [collapsed, setCollapsed] = useState(false);

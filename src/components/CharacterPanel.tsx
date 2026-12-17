@@ -89,10 +89,14 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
     if (!isGm && editing && !latest) setEditing(null);
     else if (!canEdit && latest && editing !== latest) setEditing(latest);
     else if (editing && latest && latest.updatedAt > editing.updatedAt && !saving &&
-      (isGm || editing.currentHp !== latest.currentHp || editing.armor !== latest.armor)) {
+      (editing.currentHp !== latest.currentHp || editing.armor !== latest.armor || editing.currentLuck !== latest.currentLuck)) {
+      if (isGm && JSON.stringify({ ...editing, updatedAt: latest.updatedAt }) === JSON.stringify(latest)) {
+        setEditing(latest);
+        return;
+      }
       // Keep unsaved descriptive fields while following changes from other popovers.
       setEditing({ ...editing, currentHp: latest.currentHp, armor: latest.armor,
-        currentLuck: latest.currentLuck, updatedAt: isGm ? latest.updatedAt : editing.updatedAt });
+        currentLuck: latest.currentLuck });
     }
   }, [canEdit, editing, isGm, latest, saving]);
 
@@ -261,8 +265,8 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
             </button> : <span className="badge badge-muted">只读</span>}
           </div>
         </div>
-        {!isGm && canEdit && latest && latest.updatedAt > editing.updatedAt &&
-          <div className="card" role="status">GM 已更新角色卡，生命和护甲已刷新。请重新载入后再编辑。
+        {canEdit && latest && latest.updatedAt > editing.updatedAt &&
+          <div className="card" role="status">角色卡已有更新，生命和护甲已刷新。请重新载入后再编辑。
             <button className="btn btn-sm" onClick={() => { setEditing(latest); setSaveError(""); }}>放弃草稿并重新载入</button>
           </div>}
         {saveError && <div role="alert" className="card">{saveError}</div>}

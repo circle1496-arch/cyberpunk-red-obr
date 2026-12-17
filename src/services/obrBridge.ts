@@ -1,3 +1,4 @@
+import { rosterPrefix as LOCAL_CHARS_STORAGE_PREFIX, decodeRoster, persist, snapshots, backup, rosterError } from "./rosterStorage";
 import { tokenVitals, transferVitals } from "../utils/linkedVitals";
 import {labels} from "../utils/conditions"
 import OBR, { buildShape, buildText, buildPath, isImage, isPath, isText, Item, type Image } from "@owlbear-rodeo/sdk";
@@ -39,7 +40,6 @@ export const CHANNEL_TRANSITION = `${PLUGIN_ID}/transition`;
 export const CHANNEL_DICE_ROLL = `${PLUGIN_ID}/dice-roll`;
 
 const LOCAL_SYNC_STORAGE_PREFIX = "obr_red_sync_v2_";
-const LOCAL_CHARS_STORAGE_PREFIX = "obr_red_characters_v2_";
 const LOCAL_DICE_STORAGE_PREFIX = "obr_red_dicelog_v2_";
 const LEGACY_STANDALONE_KEY = "obr_cyberpunk_red_suite_v1";
 const LOCAL_BUS_NAME = "red-suite-local-bus-v2";
@@ -95,10 +95,7 @@ export function subscribeLocalBus(handler: (msg: LocalBusMessage) => void): () =
     try {
       if (e.key.startsWith(LOCAL_CHARS_STORAGE_PREFIX)) {
         const roomId = e.key.slice(LOCAL_CHARS_STORAGE_PREFIX.length);
-        const parsed = JSON.parse(e.newValue);
-        if (Array.isArray(parsed?.characters)) {
-          handler({ type: "characters", roomId, characters: parsed.characters });
-        }
+        handler({ type: "characters", roomId, characters: decodeRoster(e.newValue) });
       } else if (e.key.startsWith(LOCAL_DICE_STORAGE_PREFIX)) {
         const roomId = e.key.slice(LOCAL_DICE_STORAGE_PREFIX.length);
         const parsed = JSON.parse(e.newValue);
@@ -181,7 +178,7 @@ export function createDefaultRoomSyncData(): RedSuiteRoomSyncData {
 export function createDefaultRoomData(): RedSuiteRoomData {
   return {
     ...createDefaultRoomSyncData(),
-    characters: createStarterCharacters(),
+    characters: [],
     diceLog: [],
   };
 }
@@ -273,70 +270,82 @@ export function loadCharactersLocal(
   roomId = getStorageRoomId(),
   legacySeed?: RedCharacter[]
 ): RedCharacter[] {
-  const key = `${LOCAL_CHARS_STORAGE_PREFIX}${roomId}`;
-  try {
-    const raw = localStorage.getItem(key);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && parsed.initialized && Array.isArray(parsed.characters)) {
-        return parsed.characters;
-      }
-    }
-  } catch {
-    // ignore parse error
-  }
-
-  // One-time migration from legacy standalone preview key
-  if (roomId === "standalone") {
+  assertRoom(roomId);
+  const raw = localStorage.getItem(LOCAL_CHARS_STORAGE_PREFIX + roomId);
+  if (raw !== null) {
+    const cards = decodeRoster(raw);
     try {
-      const legacyRaw = localStorage.getItem(LEGACY_STANDALONE_KEY);
-      if (legacyRaw) {
-        const legacyParsed = JSON.parse(legacyRaw);
-        if (Array.isArray(legacyParsed?.characters)) {
-          saveCharactersLocal(legacyParsed.characters, roomId, false);
-          return legacyParsed.characters;
-        }
-      }
-    } catch {
-      // ignore
-    }
+      if (!snapshots(roomId).length) backup(roomId, raw);
+    } catch (error) { console.warn("初始快照未写入", error); }
+    return cards;
   }
-
-  // One-time migration from legacy v3.5.5 OBR room metadata if present
-  if (Array.isArray(legacySeed) && legacySeed.length > 0) {
-    saveCharactersLocal(legacySeed, roomId, false);
-    return legacySeed;
+  if (snapshots(roomId).length) throw Error(rosterError);
+  if (roomId === "standalone") {
+    const old = localStorage.getItem(LEGACY_STANDALONE_KEY);
+    if (old !== null) legacySeed = JSON.parse(old)?.characters;
   }
+  const cards = legacySeed === undefined ? createStarterCharacters() : legacySeed;
+  persist(roomId, cards, null);
+  return cards;
+}
 
-  // Brand new room: seed starter characters once and persist initialized flag
-  const starters = createStarterCharacters();
-  saveCharactersLocal(starters, roomId, false);
-  return starters;
+function assertRoom(room: string) {
+  if (!room || (OBR.isAvailable && (room === "standalone" || room !== OBR.room.id)))
+    throw Error("房间身份未确认，已暂停名册读写。");
 }
 
 export function saveCharactersLocal(
-  characters: RedCharacter[],
-  roomId = getStorageRoomId(),
-  broadcast = true
+  characters: RedCharacter[], roomId = getStorageRoomId(), broadcast = true
 ): boolean {
-  const key = `${LOCAL_CHARS_STORAGE_PREFIX}${roomId}`;
   try {
-    localStorage.setItem(
-      key,
-      JSON.stringify({
-        initialized: true,
-        characters,
-        updatedAt: Date.now(),
-      })
-    );
+    assertRoom(roomId);
+    const raw = localStorage.getItem(LOCAL_CHARS_STORAGE_PREFIX + roomId);
+    if (raw === null) throw Error(rosterError);
+    decodeRoster(raw);
+    persist(roomId, characters, raw);
   } catch (err) {
-    console.warn("[RED Suite] Failed to save characters locally:", err);
+    console.warn("名册保存失败", err);
     return false;
   }
-  if (broadcast) {
-    emitLocalBus({ type: "characters", roomId, characters });
-  }
+  if (broadcast) emitLocalBus({ type: "characters", roomId, characters });
   return true;
+}
+
+export function restoreRoster(room: string, snapshot: string, expected: string | null) {
+  assertRoom(room);
+  if (room !== getStorageRoomId() || !snapshots(room).some(s => s.raw === snapshot))
+    throw Error("快照已变动，请刷新。");
+  const cards = decodeRoster(snapshot);
+  const ids = new Set(cards.map(c => c.id));
+  let current: RedCharacter[] = [];
+  if (expected !== null) {
+    try { current = decodeRoster(expected); }
+    catch {
+      const key = "obr_red_rescue_" + room + "_" + crypto.randomUUID();
+      localStorage.setItem(key, expected);
+      if (localStorage.getItem(key) !== expected) throw Error(rosterError);
+    }
+  }
+  for (const c of cards) {
+    const prior = current.find(v => v.id === c.id);
+    c.updatedAt = Math.max(Date.now(), (prior?.updatedAt || 0) + 1, (c.updatedAt || 0) + 1);
+  }
+  cards.push(...current.filter(c => !ids.has(c.id)));
+  persist(room, cards, expected);
+  emitLocalBus({ type: "characters", roomId: room, characters: cards });
+}
+
+function rescueLegacy(room: string, ...sources: unknown[]) {
+  for (const source of sources) {
+    if (source === undefined) continue;
+    if (!Array.isArray(source)) throw Error(rosterError);
+    const cards = loadCharactersLocal(room, source);
+    if (JSON.stringify(cards) !== JSON.stringify(source)) {
+      const raw = JSON.stringify({ initialized: true, characters: source });
+      decodeRoster(raw);
+      backup(room, raw);
+    }
+  }
 }
 
 export function loadDiceLogLocal(
@@ -419,9 +428,6 @@ export async function loadRoomSyncData(options?: {
   );
 
   // Also check legacy 4-key split (v3.5.6) data if present
-  const legacyCharsFromKey = Array.isArray(meta[LEGACY_ROOM_CHARS_KEY])
-    ? (meta[LEGACY_ROOM_CHARS_KEY] as RedCharacter[])
-    : undefined;
   const legacyDiceFromKey = Array.isArray(meta[LEGACY_ROOM_DICE_KEY])
     ? (meta[LEGACY_ROOM_DICE_KEY] as DiceRollRecord[])
     : undefined;
@@ -455,15 +461,9 @@ export async function loadRoomSyncData(options?: {
             saved.combat.combatants.some((c: any) => Boolean(c?.tokenId && c?.avatarUrl))))
     );
 
-  if (options?.migrateLegacy !== false && hasLegacyBloat) {
+  if (options?.migrateLegacy !== false && hasLegacyBloat && await OBR.player.getRole() === "GM") {
     // Rescue characters & diceLog into local per-room storage BEFORE atomically deleting legacy keys
-    const legacyChars =
-      (Array.isArray(saved?.characters) && saved!.characters.length > 0
-        ? (saved!.characters as RedCharacter[])
-        : undefined) || legacyCharsFromKey;
-    if (legacyChars && legacyChars.length > 0) {
-      loadCharactersLocal(roomId, legacyChars);
-    }
+    rescueLegacy(roomId, saved?.characters, meta[LEGACY_ROOM_CHARS_KEY]);
 
     const legacyDice =
       (Array.isArray(saved?.diceLog) && saved!.diceLog.length > 0
@@ -568,16 +568,7 @@ export async function cleanupLegacyRoomMetadata(): Promise<{
   );
 
   // Rescue any legacy characters before wiping
-  const legacyChars =
-    (Array.isArray(saved?.characters) && saved!.characters.length > 0
-      ? (saved!.characters as RedCharacter[])
-      : undefined) ||
-    (Array.isArray(meta[LEGACY_ROOM_CHARS_KEY])
-      ? (meta[LEGACY_ROOM_CHARS_KEY] as RedCharacter[])
-      : undefined);
-  if (legacyChars && legacyChars.length > 0) {
-    loadCharactersLocal(roomId, legacyChars);
-  }
+  rescueLegacy(roomId, saved?.characters, meta[LEGACY_ROOM_CHARS_KEY]);
 
   const slim = sanitizeRoomSyncData((saved || {}) as Partial<RedSuiteRoomSyncData>);
   const atomicPatch: Record<string, unknown> = { [ROOM_META_KEY]: slim };
@@ -606,6 +597,7 @@ export async function saveRoomSyncData(data: RedSuiteRoomSyncData): Promise<RedS
   }
 
   const metadata = await OBR.room.getMetadata();
+  rescueLegacy(roomId, (metadata[ROOM_META_KEY] as any)?.characters, metadata[LEGACY_ROOM_CHARS_KEY]);
   const bytes = byteSizeOfJson({ ...metadata, [ROOM_META_KEY]: slim });
   if (bytes > OBR_ROOM_META_LIMIT_BYTES) {
     throw new Error(`房间元数据将达到 ${bytes} 字节，超过共享上限 ${OBR_ROOM_META_LIMIT_BYTES} 字节`);
@@ -638,7 +630,7 @@ export function updateRoomSyncData(
 export async function loadRoomData(): Promise<RedSuiteRoomData> {
   const roomId = getStorageRoomId();
   const syncData = await loadRoomSyncData({ migrateLegacy: true });
-  const characters = loadCharactersLocal(roomId);
+  const characters = OBR.isAvailable && await OBR.player.getRole() !== "GM" ? [] : loadCharactersLocal(roomId);
   const diceLog = loadDiceLogLocal(roomId);
   return {
     ...syncData,
@@ -669,12 +661,15 @@ export async function getSceneTokens(): Promise<SceneTokenInfo[]> {
   const ready = await OBR.scene.isReady();
   if (!ready) return [];
 
-  const items = await OBR.scene.items.getItems(
-    (item) =>
-      isImage(item) &&
-      (item.layer === "CHARACTER" || item.layer === "MOUNT" || item.layer === "PROP")
-  );
+  return sceneTokensFrom(await OBR.scene.items.getItems(isSceneToken));
+}
 
+function isSceneToken(item: Item) {
+  return isImage(item) && (item.layer === "CHARACTER" || item.layer === "MOUNT" || item.layer === "PROP");
+}
+
+export function sceneTokensFrom(all: Item[]): SceneTokenInfo[] {
+  const items = all.filter(isSceneToken);
   return items.map((item) => {
     const img = item as Item & { image?: { url?: string }; text?: { plainText?: string } };
     return {
@@ -897,12 +892,12 @@ export async function resetAllPopoverPositions(): Promise<void> {
   await notifyUser("已重置所有浮窗到默认位置", "INFO");
 }
 
-export async function openInitiativeHud(): Promise<boolean> {
+export async function openInitiativeHud(compact = false): Promise<boolean> {
   if (!OBR.isAvailable) return false;
   try {
     const { vw } = await getSafeViewportSize();
-    const width = Math.min(vw, 740, Math.max(440, Math.round(vw * 0.62)));
-    const pos = await getPopoverOriginPos("hud");
+    const width = Math.min(vw, compact ? 480 : 740, Math.max(440, Math.round(vw * 0.62)));
+    const pos = compact ? {left:Math.round(vw/2),top:10} : await getPopoverOriginPos("hud");
     await OBR.popover.open({
       id: HUD_POPOVER_ID,
       url: `${import.meta.env.BASE_URL}?mode=hud`,
@@ -970,8 +965,8 @@ export async function closeQuickDock(): Promise<void> {
   }
 }
 
-export async function openQuickSearch(): Promise<void> {
-  if (!OBR.isAvailable) return;
+export async function openQuickSearch(): Promise<boolean> {
+  if (!OBR.isAvailable) return false;
   try {
     const pos = await getPopoverOriginPos("search");
     await OBR.popover.open({
@@ -987,8 +982,10 @@ export async function openQuickSearch(): Promise<void> {
       disableClickAway: true,
       marginThreshold: 0,
     });
-  } catch {
-    // ignore
+    return true;
+  } catch (error) {
+    console.warn("[RED] 搜索浮窗打开失败", error);
+    return false;
   }
 }
 

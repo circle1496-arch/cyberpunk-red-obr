@@ -1,3 +1,4 @@
+import {installRuntime} from "./services/runtime";
 import OBR, { isImage, ViewportTransform } from "@owlbear-rodeo/sdk";
 import {
   appendDiceLogLocal,
@@ -17,8 +18,6 @@ import {
   loadDiceLogLocal,
   loadRoomData,
   notifyUser,
-  openInitiativeHud,
-  openQuickDock,
   openQuickTokenPopover,
   openWorkbenchPanel,
   OVERLAY_META_KEY,
@@ -33,7 +32,7 @@ import {
 import { DiceRollRecord, RedSuiteRoomData, SceneTokenInfo } from "./types/red";
 import { rollRedInitiative, sortCombatants } from "./utils/redRules";
 import { registerSession } from "./services/session"
-import {openQuickSearch} from "./services/obrBridge"
+
 import { registerPublicRosterHost } from "./services/sharedRoster";
 
 /**
@@ -339,17 +338,11 @@ async function registerContextMenus() {
 }
 
 OBR.onReady(async () => {
-  for (const open of [openInitiativeHud, openQuickDock]) {
-    void open().then((opened) => {
-      if (!opened) window.setTimeout(() => { void open(); }, 600);
-    });
-  }
+  try { installRuntime(); } catch (error) { console.warn("[RED] 窗口与雾效管理启动异常", error); }
   registerPublicRosterHost();
   registerSession();
-  void openQuickSearch();
-
-  await registerRightToolbarTools();
-  await registerContextMenus();
+  void registerRightToolbarTools().catch(console.warn);
+  void registerContextMenus().catch(console.warn);
 
   // OBR follows drags automatically. Recompute the compact layout only after
   // resizing a token that already has a HUD, not when a path itself changes.

@@ -35,8 +35,15 @@ export default defineConfig(() => {
     base,
     plugins: [react(), obrManifestBasePlugin(base)],
     build: {
+      assetsInlineLimit: 0,
       rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes("/lucide-react/")) return "icons";
+          },
+        },
         input: {
+          light: path.resolve(__dirname, "light.html"),
           main: path.resolve(__dirname, "index.html"),
           background: path.resolve(__dirname, "background.html"),
         },

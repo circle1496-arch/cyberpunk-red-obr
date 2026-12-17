@@ -20,7 +20,7 @@ import {
 const DOCK_HEIGHT = 50;
 
 export const QuickDock: React.FC = () => {
-  const suite = useRedSuite();
+  const suite = useRedSuite(false);
   const {check}=useSession(suite.playerRole==="GM");
   const pending=check?.rows.filter(r=>!r.result).length||0;
   const [collapsed, setCollapsed] = useState(() => new URLSearchParams(window.location.search).get("compact") === "1");
@@ -141,7 +141,7 @@ export const QuickDock: React.FC = () => {
 
             <button
               className="dock-icon-btn"
-              onClick={openInitiativeHud}
+              onClick={() => void openInitiativeHud()}
               title="恢复顶部先攻悬浮窗"
             >
               <PanelTop size={16} />

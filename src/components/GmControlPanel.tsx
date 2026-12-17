@@ -1,3 +1,4 @@
+import {RuntimePanel} from "./RuntimePanel";
 import React, { useEffect, useState } from "react";
 import {
   Play,
@@ -158,6 +159,7 @@ export const GmControlPanel: React.FC<GmControlPanelProps> = ({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <RuntimePanel gm={isGm}/>
       {/* Floating HUD Controls */}
       <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <div className="card-title">悬浮窗布局控制 · HUD OVERLAYS</div>
@@ -165,8 +167,7 @@ export const GmControlPanel: React.FC<GmControlPanelProps> = ({
           <button
             className="btn btn-cyan btn-sm"
             onClick={async () => {
-              await openInitiativeHud();
-              onLog("已打开顶部先攻顺序悬浮窗");
+              onLog(await openInitiativeHud() ? "已打开顶部先攻顺序悬浮窗" : "未能打开，请检查本机状态。");
             }}
           >
             <PanelTop size={12} /> 打开顶部先攻栏
@@ -177,8 +178,7 @@ export const GmControlPanel: React.FC<GmControlPanelProps> = ({
           <button
             className="btn btn-cyan btn-sm"
             onClick={async () => {
-              await openQuickDock();
-              onLog("已打开左下角快捷栏");
+              onLog(await openQuickDock() ? "已打开左下角快捷栏" : "未能打开，请检查本机状态。");
             }}
           >
             <PanelBottom size={12} /> 打开左下角快捷栏
@@ -189,8 +189,7 @@ export const GmControlPanel: React.FC<GmControlPanelProps> = ({
           <button
             className="btn btn-cyan btn-sm"
             onClick={async () => {
-              await openQuickSearch();
-              onLog("已打开右上角快速搜索浮窗");
+              onLog(await openQuickSearch() ? "已打开右上角快速搜索浮窗" : "未能打开，请检查本机状态。");
             }}
           >
             打开搜索浮窗

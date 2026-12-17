@@ -1,8 +1,8 @@
 # Cyberpunk RED Suite · 项目交接包（Handover Package）
 
-> 2026-12-16 本地核对 · `main` 基线 `e7075b5`
+> 2026-12-17 · v4.2.0 基于 `b67c0fd`，包含内置动态雾、启动恢复及名册保护。旧版移除雾效的记录仅供历史参考。参阅[动态雾操作说明](docs/DYNAMIC_FOG.md)和[名册恢复](docs/V4.md)。
 
-> 插件 **v4.1.4**
+> 插件 **v4.2.0**
 
 > 源码版本以 `public/manifest.json` 为准。线上版本以 GitHub Pages 的插件清单为准。
 
@@ -104,7 +104,7 @@ flowchart LR
 ## 4. 代码目录与文件职责
 
 - **配置与入口**
-  - `public/manifest.json` — Owlbear Rodeo 扩展清单（含 `background_url`，已移除 `autoplay` 与音乐功能，当前 `v4.1.4`）
+  - `public/manifest.json` — Owlbear Rodeo 扩展清单（含 `background_url`，已移除 `autoplay` 与音乐功能，当前 `v4.2.0`）
   - `public/icon.svg` & `public/icons/*.svg` — 扩展图标、工具栏与右键菜单图标（`damage` / `hpbar` / `sheet` / `status` / `template` / `trash`）
   - `index.html` / `background.html` — 主页面与后台页 HTML 入口
   - `vite.config.ts` — 多入口打包与 `manifest.json` 子路径自动重写插件
